@@ -382,6 +382,16 @@ export const storyCarouselWithReadingSchema = z.object({
 
 export type StoryCarouselResult = z.infer<typeof storyCarouselWithReadingSchema>;
 
+// Una historia de Instagram: una sola pantalla vertical por noticia (titular y
+// texto). Los largos y las reglas van en el prompt; ver `prompts/historia-instagram.ts`.
+export const historiaInstagramSchema = z.object({
+  titulo: z.string(),
+  texto: z.string(),
+  comunicadoDe: z.string().nullable(),
+});
+
+export type HistoriaInstagramResult = z.infer<typeof historiaInstagramSchema>;
+
 // La nota con claves (borrador de medición, A1 del plan del 25-oct-2026). Los
 // largos y las reglas van en el prompt; el esquema solo nombra los campos para
 // que el modelo no gaste razonamiento en reconciliar dos versiones. Ver

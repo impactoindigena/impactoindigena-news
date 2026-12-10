@@ -148,7 +148,33 @@ async function fotoDePortada(story: NoticiaCargada): Promise<string | null> {
  * «Reporteó: Google News».
  */
 export function atribucionDe(story: NoticiaCargada): CarouselAttribution {
-  const feedName = story.feed.displayTitle || story.feed.title
+  return atribucionDeDatos({
+    sourceUrl: story.sourceUrl,
+    sourceTitle: story.sourceTitle,
+    sourceAuthor: story.sourceAuthor,
+    sourceDatePublished: story.sourceDatePublished,
+    feedName: story.feed.displayTitle || story.feed.title,
+  })
+}
+
+/** Lo que hace falta para atribuir una noticia, sin pasar por la base. */
+export interface DatosDeAtribucion {
+  sourceUrl: string
+  sourceTitle: string
+  sourceAuthor?: string | null
+  sourceDatePublished?: Date | null
+  /** El nombre del feed del medio (`displayTitle` o `title`). */
+  feedName: string
+}
+
+/**
+ * La misma atribución, desde los datos sueltos. La usan las historias de
+ * Instagram del boletín (`services/historiaInstagram.ts`), que arman la noticia
+ * desde el artículo original sin base de datos: una sola regla de atribución,
+ * no dos copias.
+ */
+export function atribucionDeDatos(story: DatosDeAtribucion): CarouselAttribution {
+  const feedName = story.feedName
   let dominio = ''
   try {
     dominio = new URL(story.sourceUrl).hostname.replace(/^www\./, '')
@@ -177,7 +203,7 @@ export function atribucionDe(story: NoticiaCargada): CarouselAttribution {
 }
 
 /** Recorta sin partir un emoji: una mitad suelta de un par sustituto hace que Azure responda 400. */
-function recortar(texto: string, max: number): string {
+export function recortar(texto: string, max: number): string {
   if (texto.length <= max) return texto
   let corte = max
   const codigo = texto.charCodeAt(corte - 1)
@@ -185,7 +211,7 @@ function recortar(texto: string, max: number): string {
   return texto.slice(0, corte)
 }
 
-function limpiarLamina(l: CarouselSlideText): CarouselSlideText {
+export function limpiarLamina(l: CarouselSlideText): CarouselSlideText {
   return { titulo: l.titulo.replace(/\s+/g, ' ').trim(), texto: l.texto.replace(/\s+/g, ' ').trim() }
 }
 
@@ -200,11 +226,11 @@ function limpiarLamina(l: CarouselSlideText): CarouselSlideText {
  * el carrusel automático ya pierde franjas por los otros candados. Ver
  * lib/personasSensibles.ts.
  */
-function sinEtiquetasSobrePersonas(l: CarouselSlideText): CarouselSlideText {
+export function sinEtiquetasSobrePersonas(l: CarouselSlideText): CarouselSlideText {
   return limpiarCampos(l, { texto: ['titulo', 'texto'] }).registro
 }
 
-function sinFirmaDelModelo(l: CarouselSlideText): CarouselSlideText {
+export function sinFirmaDelModelo(l: CarouselSlideText): CarouselSlideText {
   return { ...l, texto: l.texto.replace(/\s*Reporte[oó]\s*:.*$/i, '').trim() }
 }
 

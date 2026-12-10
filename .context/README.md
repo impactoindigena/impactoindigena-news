@@ -54,6 +54,7 @@ spec wins and the context file is what gets corrected.
 | `twitter.md` | OAuth 1.0a static credentials, text reused from Bluesky, admin panel | `social-posting.allium` |
 | `facebook.md` | Page token vs Instagram token, link-card posting, groups impossible | `social-posting.allium` |
 | `story-carousel.md` | Carrusel de una noticia desde el artículo original: rutas, candados, formato, costo medido | — |
+| `historias-instagram.md` | Una historia de Instagram (1080×1920) por noticia de un boletín, desde el original: script, candados, revisión contra el original, hallazgos de la primera corrida | — |
 | `own-content.md` | Contenido propio firmado: la editorial desde las notas del director, firma, método, fuentes, candados | `own-content.allium` |
 | `independencia-editorial.md` | Regla 2: aviso genérico en la ficha cuando una nota menciona a un cliente del `.ai` o del `.legal`; lista en el panel, cruce al leer, candados | `story-pipeline.allium` |
 

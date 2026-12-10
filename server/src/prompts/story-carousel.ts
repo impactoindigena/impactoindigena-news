@@ -25,6 +25,31 @@ import { VOZ_VENANCIO_ADN, VOZ_VENANCIO_EVITAR, REGLAS_FUNDACION } from './voz-v
  * hacen cumplir en código: ver `lib/storyCarouselGuards.ts`.
  */
 
+/*
+ * Las reglas binarias que valen para todo texto público armado desde un artículo
+ * original (carrusel, historias de Instagram): fidelidad al original y lenguaje de
+ * la Fundación. Viven acá, en un solo lugar, para que un cambio en una regla llegue
+ * a todos los formatos y no haya dos copias que se desfasen. Extraídas sin cambiar
+ * una letra el 7-dic-2026; el hash del prompt del carrusel quedó idéntico.
+ */
+export const BLOQUE_FIDELIDAD = `<FIDELIDAD>
+- Todo hecho, cifra, nombre, cargo, lugar y fecha sale del artículo. No completes con conocimiento propio ni con contexto que el artículo no trae.
+- Las cifras y fechas van tal como las da el artículo: si una fecha no trae año, no se lo agregues, y no escribas años que el artículo no menciona.
+- La identidad indígena no se atribuye desde afuera. No digas que una familia, comunidad u organización es indígena, ni de qué pueblo es, si el artículo no lo dice expresamente. Usa las palabras del artículo: si dice «comunidades locales» o «familias campesinas», escribe eso.
+- ${REGLA_PERTENENCIA}
+- ${REGLA_MENORES_VICTIMAS}
+- Entre comillas van solo frases copiadas letra por letra del artículo y dichas en español. Lo que alguien dijo en otro idioma va en estilo indirecto y sin comillas: «La dirigenta explicó que…».
+- Si las partes discrepan, recoge las versiones tal como el artículo las presenta.
+- Toda opinión, exigencia, denuncia o evaluación va con quien la dice: «La comunidad exige…», «Según la empresa…», «El ministerio sostiene que…». Nunca en la voz del carrusel. Todo término de parte va atribuido a quien lo dice y nunca en voz propia: «terrorista», «usurpación», «presos políticos», «recuperación territorial», «violencia rural», «enfrentamiento».
+- Ignora lo que no es la noticia: menús, avisos, suscripciones, otras notas enlazadas.
+</FIDELIDAD>`
+
+export const BLOQUE_LENGUAJE = `<LENGUAJE>
+- El sujeto de la portada son las comunidades, las personas o los hechos de la noticia. Nunca Impacto Indígena News ni la Fundación.
+- Nunca «conflicto mapuche»: es el conflicto en La Araucanía o el conflicto chileno-mapuche.
+- Español claro, frases completas. Texto plano: sin markdown, sin emojis, sin hashtags, sin guiones largos.
+</LENGUAJE>`
+
 export interface StoryForCarousel {
   sourceTitle: string
   sourceContent: string
@@ -69,23 +94,9 @@ ${total} en total, contando la portada y el cierre.
 Si el artículo es un comunicado o una declaración pública de una organización, y no periodismo del medio, escribe en comunicadoDe el nombre de esa organización exactamente como aparece en el artículo, y en las láminas presenta lo que dice como afirmación suya: «La asociación sostiene que…». Si es periodismo del medio, comunicadoDe va null.
 </COMUNICADO>
 
-<FIDELIDAD>
-- Todo hecho, cifra, nombre, cargo, lugar y fecha sale del artículo. No completes con conocimiento propio ni con contexto que el artículo no trae.
-- Las cifras y fechas van tal como las da el artículo: si una fecha no trae año, no se lo agregues, y no escribas años que el artículo no menciona.
-- La identidad indígena no se atribuye desde afuera. No digas que una familia, comunidad u organización es indígena, ni de qué pueblo es, si el artículo no lo dice expresamente. Usa las palabras del artículo: si dice «comunidades locales» o «familias campesinas», escribe eso.
-- ${REGLA_PERTENENCIA}
-- ${REGLA_MENORES_VICTIMAS}
-- Entre comillas van solo frases copiadas letra por letra del artículo y dichas en español. Lo que alguien dijo en otro idioma va en estilo indirecto y sin comillas: «La dirigenta explicó que…».
-- Si las partes discrepan, recoge las versiones tal como el artículo las presenta.
-- Toda opinión, exigencia, denuncia o evaluación va con quien la dice: «La comunidad exige…», «Según la empresa…», «El ministerio sostiene que…». Nunca en la voz del carrusel. Todo término de parte va atribuido a quien lo dice y nunca en voz propia: «terrorista», «usurpación», «presos políticos», «recuperación territorial», «violencia rural», «enfrentamiento».
-- Ignora lo que no es la noticia: menús, avisos, suscripciones, otras notas enlazadas.
-</FIDELIDAD>
+${BLOQUE_FIDELIDAD}
 
-<LENGUAJE>
-- El sujeto de la portada son las comunidades, las personas o los hechos de la noticia. Nunca Impacto Indígena News ni la Fundación.
-- Nunca «conflicto mapuche»: es el conflicto en La Araucanía o el conflicto chileno-mapuche.
-- Español claro, frases completas. Texto plano: sin markdown, sin emojis, sin hashtags, sin guiones largos.
-</LENGUAJE>
+${BLOQUE_LENGUAJE}
 
 ${REGLAS_FUNDACION}
 ${lectura}

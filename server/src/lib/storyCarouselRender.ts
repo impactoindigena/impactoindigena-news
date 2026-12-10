@@ -103,7 +103,7 @@ export interface RenderResult {
 
 const s = (n: number) => n * SCALE
 
-function limpiar(texto: string): string {
+export function limpiar(texto: string): string {
   return texto.replace(/\s+/g, ' ').trim()
 }
 
@@ -125,7 +125,7 @@ function partirEnLineas(ctx: any, texto: string, maxW: number): string[] {
   return lineas
 }
 
-interface Bloque {
+export interface Bloque {
   lineas: string[]
   /** Cuántas líneas sobran; 0 si cabe. */
   sobran: number
@@ -135,7 +135,7 @@ interface Bloque {
  * Mide un bloque con su fuente. Si sobra, deja `max` líneas con «…» al final,
  * para que la vista previa muestre dónde se corta, y lo informa en `sobran`.
  */
-function medir(ctx: any, texto: string, font: string, maxW: number, max: number): Bloque {
+export function medir(ctx: any, texto: string, font: string, maxW: number, max: number): Bloque {
   ctx.font = font
   const todas = partirEnLineas(ctx, texto, maxW)
   if (todas.length <= max) return { lineas: todas, sobran: 0 }
@@ -144,7 +144,7 @@ function medir(ctx: any, texto: string, font: string, maxW: number, max: number)
   return { lineas, sobran: todas.length - max }
 }
 
-function avisoDeEspacio(lamina: number | 'lectura', parte: string, b: Bloque, max: number): CarouselAviso[] {
+export function avisoDeEspacio(lamina: number | 'lectura', parte: string, b: Bloque, max: number): CarouselAviso[] {
   if (b.sobran === 0) return []
   return [{
     lamina,
@@ -154,7 +154,7 @@ function avisoDeEspacio(lamina: number | 'lectura', parte: string, b: Bloque, ma
 }
 
 /** Dibuja líneas desde `y`; la última en el acento si `acentoFinal`. */
-function dibujarLineas(ctx: any, lineas: string[], x: number, y: number, lh: number, color: string, acentoFinal = false): number {
+export function dibujarLineas(ctx: any, lineas: string[], x: number, y: number, lh: number, color: string, acentoFinal = false): number {
   lineas.forEach((l, i) => {
     ctx.fillStyle = acentoFinal && i === lineas.length - 1 ? C.accent : color
     ctx.fillText(l, x, y + i * lh)
@@ -191,7 +191,7 @@ function lineaDeAtribucion(ctx: any, texto: string, credito: string | null = nul
  * ancho que las rehospedadas ya pasaron, y un ícono a sangre con el crédito
  * del medio es peor que una lámina sin foto.
  */
-async function cargarFoto(foto: FotoDeNoticia | null | undefined): Promise<Image | null> {
+export async function cargarFoto(foto: FotoDeNoticia | null | undefined): Promise<Image | null> {
   if (!foto) return null
   try {
     const imagen = await loadRemoteImage(foto.url)
@@ -235,7 +235,7 @@ const MARCO_AIRE = s(40)
 const MARCO_RADIO = s(28)
 
 /** La foto cubriendo el marco (cover-fit, centrada), con esquinas redondeadas. */
-function dibujarFotoEnmarcada(ctx: any, foto: Image, x: number, y: number, w: number, h: number): void {
+export function dibujarFotoEnmarcada(ctx: any, foto: Image, x: number, y: number, w: number, h: number): void {
   ctx.save()
   roundRect(ctx, x, y, w, h, MARCO_RADIO)
   ctx.clip()

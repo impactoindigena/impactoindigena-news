@@ -155,6 +155,7 @@ Implementation reference docs. **Read the relevant file before modifying a subsy
 | `facebook.md` | Page token vs Instagram token, link-card posting, groups impossible, token check |
 | `linkedin.md` | Member token (60d, sin refresh automático), reautorización OAuth, job de chequeo |
 | `story-carousel.md` | Carrusel de una noticia desde el artículo original (panel → ficha): candados, formato, costo |
+| `historias-instagram.md` | Historias de Instagram de un boletín desde el original (script, candados, revisión, hallazgos) |
 | `own-content.md` | Contenido propio firmado: editorial desde las notas del director, firma, método, fuentes, candados |
 | `independencia-editorial.md` | Regla 2: aviso genérico de cliente del `.ai`/`.legal` en la ficha, lista en el panel, cruce al leer |
 | `security-audit-2026-05-04.md` | Point-in-time security audit. Historical record, not current state |
