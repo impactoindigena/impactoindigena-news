@@ -12,6 +12,18 @@ class InstagramAuthError extends Error {
   }
 }
 
+// Ídem para el post que la Graph API no deja leer (code 100 / subcode 33).
+class InstagramMediaUnavailableError extends Error {
+  code: number
+  subcode: number
+  constructor(message: string, code: number, subcode: number) {
+    super(message)
+    this.name = 'InstagramMediaUnavailableError'
+    this.code = code
+    this.subcode = subcode
+  }
+}
+
 const mockLib = vi.hoisted(() => ({
   createCarouselPost: vi.fn(),
   createSingleImagePost: vi.fn(),
@@ -40,7 +52,7 @@ const mockLLM = vi.hoisted(() => ({ invoke: vi.fn() }))
 const mockAviso = vi.hoisted(() => ({ avisoParaPublicar: vi.fn(async () => null as unknown) }))
 vi.mock('./avisoClientes.js', () => mockAviso)
 
-vi.mock('../lib/instagram.js', () => ({ ...mockLib, InstagramAuthError }))
+vi.mock('../lib/instagram.js', () => ({ ...mockLib, InstagramAuthError, InstagramMediaUnavailableError }))
 vi.mock('../lib/prisma.js', () => ({ default: mockPrisma }))
 vi.mock('../lib/logger.js', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -100,6 +112,40 @@ describe('updateMetrics', () => {
 
     expect(mockLib.getPostMetrics).toHaveBeenCalledTimes(3)
     expect(mockPrisma.instagramPost.update).toHaveBeenCalledTimes(2)
+  })
+
+  // 11B30. Siete posts fallaban en cada corrida con code 100 / subcode 33. No es
+  // un fallo del job ni del token: ese post ya no se puede leer (borrado o sin
+  // permiso: el mensaje de Meta no distingue). Se informa aparte, no cuenta como
+  // «failed» y los demás posts siguen.
+  it('un post que Instagram no deja leer no corta el ciclo ni cuenta como fallo', async () => {
+    mockLib.getPostMetrics
+      .mockRejectedValueOnce(new InstagramMediaUnavailableError('does not exist, cannot be loaded due to missing permissions', 100, 33))
+      .mockResolvedValue({ likeCount: 7, commentCount: 2 })
+
+    const resumen = await updateMetrics()
+
+    expect(mockLib.getPostMetrics).toHaveBeenCalledTimes(3)
+    expect(mockPrisma.instagramPost.update).toHaveBeenCalledTimes(2)
+    expect(resumen).toEqual({ updated: 2, failed: 0, unavailable: 1 })
+  })
+
+  it('separa los posts no legibles de los fallos de otra causa', async () => {
+    mockLib.getPostMetrics
+      .mockRejectedValueOnce(new InstagramMediaUnavailableError('x', 100, 33))
+      .mockRejectedValueOnce(new Error('Instagram metrics error: timeout'))
+      .mockResolvedValueOnce({ likeCount: 1, commentCount: 0 })
+
+    const resumen = await updateMetrics()
+
+    expect(resumen).toEqual({ updated: 1, failed: 1, unavailable: 1 })
+  })
+
+  it('devuelve ceros cuando no hay posts que actualizar', async () => {
+    mockPrisma.instagramPost.findMany.mockResolvedValue([])
+
+    expect(await updateMetrics()).toEqual({ updated: 0, failed: 0, unavailable: 0 })
+    expect(mockLib.getPostMetrics).not.toHaveBeenCalled()
   })
 
   it('writes the metrics it fetches', async () => {

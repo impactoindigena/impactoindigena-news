@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { HumanMessage } from '@langchain/core/messages'
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
-import { createCarouselPost, createSingleImagePost, getPostMetrics, isInstagramConfigured, InstagramAuthError } from '../lib/instagram.js'
+import { createCarouselPost, createSingleImagePost, getPostMetrics, isInstagramConfigured, InstagramAuthError, InstagramMediaUnavailableError } from '../lib/instagram.js'
 import { revisarPie } from '../lib/storyCarouselGuards.js'
 import {
   buildStoryCarouselForSocial, subirCarrusel, armadoDesdeElOriginal, carruselConAviso, avisosEnTexto,
@@ -375,13 +375,21 @@ async function runPublish(postId: string, slideUrls: string[], caption: string):
 // Metrics
 // ---------------------------------------------------------------------------
 
+export interface MetricsSummary {
+  updated: number
+  /** Fallos de otra causa (red, límite de tasa, respuesta inesperada). */
+  failed: number
+  /** Posts que la Graph API no deja leer (code 100 / subcode 33), 11B30. */
+  unavailable: number
+}
+
 /**
  * Update engagement metrics for all recent published posts.
  */
-export async function updateMetrics() {
+export async function updateMetrics(): Promise<MetricsSummary> {
   if (!isInstagramConfigured()) {
     log.warn('Instagram not configured, skipping metrics update')
-    return
+    return { updated: 0, failed: 0, unavailable: 0 }
   }
 
   const cutoff = new Date()
@@ -397,13 +405,14 @@ export async function updateMetrics() {
 
   if (posts.length === 0) {
     log.info('no published posts to update metrics for')
-    return
+    return { updated: 0, failed: 0, unavailable: 0 }
   }
 
   log.info({ postCount: posts.length }, 'updating Instagram engagement metrics')
 
   let updated = 0
   let failed = 0
+  let unavailable = 0
 
   for (const post of posts) {
     try {
@@ -426,10 +435,22 @@ export async function updateMetrics() {
         log.error({ err, updated, remaining: posts.length - updated }, 'Instagram token rejected, aborting metrics update')
         throw err
       }
+      // 11B30: el post ya no se puede leer. Se anota aparte y se sigue: no es un
+      // fallo del job (cada corrida lo repetiría igual hasta que el post salga de
+      // la ventana de `INSTAGRAM_METRICS_MAX_AGE_DAYS`) ni un problema del token.
+      if (err instanceof InstagramMediaUnavailableError) {
+        log.warn(
+          { postId: post.id, instagramPostId: post.instagramPostId, code: err.code, subcode: err.subcode },
+          'Instagram post is not readable (deleted, or the account lost permission to read it), skipping its metrics',
+        )
+        unavailable++
+        continue
+      }
       log.warn({ err, postId: post.id, instagramPostId: post.instagramPostId }, 'failed to update metrics for post')
       failed++
     }
   }
 
-  log.info({ updated, failed }, 'Instagram metrics update complete')
+  log.info({ updated, failed, unavailable }, 'Instagram metrics update complete')
+  return { updated, failed, unavailable }
 }

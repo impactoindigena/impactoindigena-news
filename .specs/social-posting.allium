@@ -78,7 +78,7 @@ variant Twitter : SocialPost {
 
 variant Instagram : SocialPost {
     instagram_post_id: String?
-    permalink: String?
+    permalink: String?                                   -- read from the Graph API after publish; falls back to a link built from the numeric id (which may not open the post) when the read fails
     image_url: String                                    -- cover slide, required
     slide_urls: List<String> = []                        -- carousel from the original article
     like_count: Integer = 0

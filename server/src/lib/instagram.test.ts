@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockToken = vi.hoisted(() => ({
   getStoredToken: vi.fn(),
@@ -25,7 +25,10 @@ const {
   getAccessToken,
   refreshAccessToken,
   getTokenStatus,
+  createCarouselPost,
+  createSingleImagePost,
   InstagramAuthError,
+  InstagramMediaUnavailableError,
 } = await import('./instagram.js')
 
 // Respuesta real de la Graph API capturada de los logs de producción del
@@ -125,6 +128,183 @@ describe('Graph API error classification', () => {
     const err = await getPostMetrics('17900000000000000').catch((e) => e)
     expect(err).toBeInstanceOf(Error)
     expect(err).not.toBeInstanceOf(InstagramAuthError)
+  })
+})
+
+// 11B30. Siete posts fallaban en cada corrida de métricas desde el 20-nov-2026
+// con `IGApiException`, code 100, subcode 33 («does not exist, cannot be loaded
+// due to missing permissions»). Forma tomada del diagnóstico A11 (23-nov): la
+// respuesta completa no se capturó. El mensaje solo dice que el objeto no existe
+// O que no hay permiso para leerlo: no distingue «borrado» de «sin acceso».
+const MEDIA_NO_LEGIBLE_RESPONSE = {
+  error: {
+    message: 'does not exist, cannot be loaded due to missing permissions',
+    type: 'IGApiException',
+    code: 100,
+    error_subcode: 33,
+  },
+}
+
+describe('un post que la Graph API no deja leer (code 100 / subcode 33)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockToken.getStoredToken.mockResolvedValue(null)
+  })
+
+  it('sale como InstagramMediaUnavailableError, con code y subcode de Meta', async () => {
+    mockFetchOnce(MEDIA_NO_LEGIBLE_RESPONSE, false)
+
+    const err = await getPostMetrics('17900000000000001').catch((e) => e)
+
+    expect(err).toBeInstanceOf(InstagramMediaUnavailableError)
+    expect(err).toMatchObject({ code: 100, subcode: 33 })
+  })
+
+  it('no es un error de token: no corta el ciclo de los demás posts', async () => {
+    mockFetchOnce(MEDIA_NO_LEGIBLE_RESPONSE, false)
+
+    const err = await getPostMetrics('17900000000000001').catch((e) => e)
+
+    expect(err).not.toBeInstanceOf(InstagramAuthError)
+  })
+
+  // Medido el 13-dic-2026 sobre el código anterior: ya hacía 1 sola llamada. El
+  // plan decía 3, pero `withRetry` no reintenta este error. Esta prueba lo fija
+  // para que un cambio futuro al texto del mensaje no lo vuelva reintentable.
+  it('se pide una sola vez, sin reintentos', async () => {
+    mockFetchOnce(MEDIA_NO_LEGIBLE_RESPONSE, false)
+
+    await getPostMetrics('17900000000000001').catch(() => {})
+
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+  })
+
+  it('un code 100 sin subcode 33 sigue siendo un error ordinario', async () => {
+    mockFetchOnce({ error: { message: 'Invalid parameter', code: 100, error_subcode: 2207001 } }, false)
+
+    const err = await getPostMetrics('17900000000000001').catch((e) => e)
+
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(InstagramMediaUnavailableError)
+  })
+
+  it('un token muerto sigue siendo InstagramAuthError y no «post no legible»', async () => {
+    mockFetchOnce(EXPIRED_TOKEN_RESPONSE, false)
+
+    const err = await getPostMetrics('17900000000000001').catch((e) => e)
+
+    expect(err).toBeInstanceOf(InstagramAuthError)
+    expect(err).not.toBeInstanceOf(InstagramMediaUnavailableError)
+  })
+})
+
+// 11B31. El permalink se armaba con el id numérico del post
+// (`instagram.com/p/<id>/`), pero Instagram usa un código corto. El panel toma el
+// permalink como prueba de «publicado» (StoryEditForm), así que si la Graph API no
+// lo devuelve hay que conservar un enlace de respaldo y NO dejar el campo vacío.
+describe('permalink real de un post recién publicado', () => {
+  const POST_ID = '17895695668004550'
+  const REAL_PERMALINK = 'https://www.instagram.com/p/DEhjQrAx0Zk/'
+  const RESPALDO = `https://www.instagram.com/p/${POST_ID}/`
+
+  // Simula la Graph API de punta a punta. `permalink` decide qué pasa al pedir
+  // `fields=permalink`; todo lo demás responde como una publicación exitosa.
+  function stubGraph(permalink: () => Promise<unknown>) {
+    const llamadas: string[] = []
+    const fetchMock = vi.fn(async (input: unknown, init?: { method?: string }) => {
+      const url = String(input)
+      llamadas.push(`${init?.method ?? 'GET'} ${url}`)
+      if (url.includes('fields=permalink')) return permalink()
+      if (url.includes('/media_publish')) return { ok: true, json: async () => ({ id: POST_ID }) }
+      return { ok: true, json: async () => ({ id: 'contenedor-1' }) }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { llamadas }
+  }
+
+  const publicaciones = (llamadas: string[]) => llamadas.filter((l) => l.includes('/media_publish')).length
+
+  async function publicarCarrusel() {
+    vi.useFakeTimers()
+    const promesa = createCarouselPost(['https://r2.test/a.jpg', 'https://r2.test/b.jpg'], 'pie')
+    // La promesa puede rechazar mientras corren los temporizadores: se recoge
+    // después, no se deja suelta.
+    const resultado = promesa.then((r) => ({ r }), (e) => ({ e }))
+    await vi.runAllTimersAsync()
+    return resultado
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockToken.getStoredToken.mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('guarda el permalink que devuelve la Graph API, no uno armado con el id', async () => {
+    stubGraph(async () => ({ ok: true, json: async () => ({ permalink: REAL_PERMALINK, id: POST_ID }) }))
+
+    const { r } = (await publicarCarrusel()) as { r: { id: string; permalink?: string } }
+
+    expect(r).toEqual({ id: POST_ID, permalink: REAL_PERMALINK })
+  })
+
+  it('lo pide con fields=permalink al id del post ya publicado', async () => {
+    const { llamadas } = stubGraph(async () => ({ ok: true, json: async () => ({ permalink: REAL_PERMALINK }) }))
+
+    await publicarCarrusel()
+
+    const lectura = llamadas.find((l) => l.includes('fields=permalink'))
+    expect(lectura).toMatch(new RegExp(`^GET https://graph\\.instagram\\.com/v21\\.0/${POST_ID}\\?`))
+    expect(lectura).toContain('access_token=env-token')
+  })
+
+  it('si la Graph API no lo devuelve, conserva el enlace de respaldo y no publica de nuevo', async () => {
+    const { llamadas } = stubGraph(async () => ({
+      ok: false,
+      json: async () => ({ error: { message: 'Unsupported get request', code: 100 } }),
+    }))
+
+    const { r } = (await publicarCarrusel()) as { r: { id: string; permalink?: string } }
+
+    expect(r).toEqual({ id: POST_ID, permalink: RESPALDO })
+    expect(publicaciones(llamadas)).toBe(1)
+  })
+
+  // `ECONNRESET` es justo un error que `withRetry` reintenta. Si la lectura del
+  // permalink lo dejara escapar, se rehacería TODO el pipeline y el carrusel
+  // saldría publicado dos veces. El post ya está en vivo: este paso es opcional.
+  it('si la lectura se cae por red, no se republica el carrusel', async () => {
+    const { llamadas } = stubGraph(async () => { throw new Error('read ECONNRESET') })
+
+    const { r } = (await publicarCarrusel()) as { r: { id: string; permalink?: string } }
+
+    expect(r).toEqual({ id: POST_ID, permalink: RESPALDO })
+    expect(publicaciones(llamadas)).toBe(1)
+  })
+
+  it('descarta un permalink que no sea de instagram.com', async () => {
+    for (const ajeno of ['https://evil.example/p/x/', 'javascript:alert(1)', 'http://www.instagram.com/p/x/', '']) {
+      vi.clearAllMocks()
+      stubGraph(async () => ({ ok: true, json: async () => ({ permalink: ajeno }) }))
+
+      const { r } = (await publicarCarrusel()) as { r: { id: string; permalink?: string } }
+
+      expect(r.permalink, `permalink ajeno: «${ajeno}»`).toBe(RESPALDO)
+      vi.useRealTimers()
+    }
+  })
+
+  it('la imagen sencilla también lee el permalink real', async () => {
+    stubGraph(async () => ({ ok: true, json: async () => ({ permalink: REAL_PERMALINK }) }))
+    vi.useFakeTimers()
+
+    const promesa = createSingleImagePost('https://r2.test/a.jpg', 'pie')
+    await vi.runAllTimersAsync()
+
+    expect(await promesa).toEqual({ id: POST_ID, permalink: REAL_PERMALINK })
   })
 })
 

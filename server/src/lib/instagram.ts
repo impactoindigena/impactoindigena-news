@@ -1,6 +1,6 @@
 import { config } from '../config.js'
 import { createLogger } from './logger.js'
-import { withRetry } from './retry.js'
+import { withRetry, isRetryableError } from './retry.js'
 import { getStoredToken, saveToken, recordTokenError } from './socialToken.js'
 
 const log = createLogger('instagram')
@@ -34,6 +34,37 @@ export class InstagramAuthError extends Error {
 
 /** Códigos de OAuth de Meta que significan "el token ya no sirve". */
 const AUTH_ERROR_CODES = new Set([190, 102, 463, 467])
+
+/**
+ * Un post que la Graph API ya no deja leer: `code 100` con `error_subcode 33`
+ * («does not exist, cannot be loaded due to missing permissions»). Desde el
+ * 20-nov-2026 siete posts fallaban así en cada corrida de métricas. No es un
+ * problema del token (los demás posts responden) y reintentar no cambia nada.
+ *
+ * Ojo: el mensaje de Meta junta dos causas, que el post fue borrado o que la
+ * cuenta ya no tiene permiso para leerlo. Desde acá no se distinguen, así que el
+ * nombre dice lo que se sabe («no disponible») y no lo que se supone («borrado»).
+ */
+export class InstagramMediaUnavailableError extends Error {
+  readonly code: number
+  readonly subcode: number
+
+  constructor(message: string, code: number, subcode: number) {
+    super(message)
+    this.name = 'InstagramMediaUnavailableError'
+    this.code = code
+    this.subcode = subcode
+  }
+}
+
+const MEDIA_UNAVAILABLE_CODE = 100
+const MEDIA_UNAVAILABLE_SUBCODE = 33
+
+function isMediaUnavailable(payload: unknown): boolean {
+  const err = (payload as any)?.error ?? payload
+  return Number(err?.code) === MEDIA_UNAVAILABLE_CODE
+    && Number(err?.error_subcode) === MEDIA_UNAVAILABLE_SUBCODE
+}
 
 /**
  * La API se niega a renovar un token con menos de 24 h de vida. Llega como
@@ -158,6 +189,59 @@ export interface CreatePostResult {
 }
 
 /**
+ * Enlace de respaldo cuando la Graph API no devuelve el permalink real. Se arma
+ * con el id numérico del post, y Instagram identifica sus posts con un código
+ * corto distinto: este enlace probablemente no abre el post. Se conserva solo
+ * porque el panel toma la presencia del permalink como señal de «publicado»
+ * (`StoryEditForm`), y un post ya publicado no debe verse como pendiente.
+ */
+function fallbackPermalink(postId: string): string {
+  return `https://www.instagram.com/p/${postId}/`
+}
+
+/** Solo enlaces https a instagram.com: el valor llega de la red y acaba en un `href`. */
+function isInstagramUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:'
+      && (url.hostname === 'www.instagram.com' || url.hostname === 'instagram.com')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Pide a la Graph API el permalink real de un post ya publicado (11B31).
+ *
+ * Nunca lanza: se llama DESPUÉS de `media_publish`, cuando el post ya está en
+ * vivo. Si la lectura fallara con un error que `withRetry` reintenta (un corte de
+ * red, por ejemplo), se repetiría todo el pipeline y el carrusel saldría
+ * publicado dos veces. Por eso cualquier falla se traga, se anota y se devuelve el
+ * enlace de respaldo.
+ */
+async function readPermalink(baseUrl: string, postId: string, accessToken: string): Promise<string> {
+  try {
+    const params = new URLSearchParams({ fields: 'permalink', access_token: accessToken })
+    const res = await fetch(`${baseUrl}/${postId}?${params}`)
+    const data = await res.json() as { permalink?: unknown; error?: unknown }
+
+    if (!res.ok || data.error) {
+      log.warn({ postId, error: data.error }, 'could not read the Instagram permalink, using the fallback link')
+      return fallbackPermalink(postId)
+    }
+    if (!isInstagramUrl(data.permalink)) {
+      log.warn({ postId }, 'Instagram returned no usable permalink, using the fallback link')
+      return fallbackPermalink(postId)
+    }
+    return data.permalink
+  } catch (err) {
+    log.warn({ err, postId }, 'failed to read the Instagram permalink, using the fallback link')
+    return fallbackPermalink(postId)
+  }
+}
+
+/**
  * Publica un carrusel de imágenes en Instagram.
  * Paso 1: Crear contenedor para cada imagen
  * Paso 2: Crear contenedor del carrusel
@@ -249,7 +333,7 @@ export async function createCarouselPost(
       const postId = publishData.id
       log.info({ postId }, 'Instagram carousel published')
 
-      return { id: postId, permalink: `https://www.instagram.com/p/${postId}/` }
+      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken) }
     },
     { retries: 2, baseDelayMs: 3000 },
   )
@@ -282,6 +366,18 @@ export async function getPostMetrics(instagramPostId: string): Promise<PostMetri
       const data = await res.json() as any
 
       if (!res.ok || data.error) {
+        // 11B30: un post que ya no se puede leer no se reintenta ni se confunde
+        // con un fallo de red. Se pregunta antes que `throwGraphError` para no
+        // tocar la clasificación del resto de las llamadas (publicar, crear
+        // contenedores), donde este mismo código significaría otra cosa.
+        if (isMediaUnavailable(data)) {
+          const detail = (data.error ?? data) as { code?: unknown; error_subcode?: unknown }
+          throw new InstagramMediaUnavailableError(
+            `Instagram metrics error: ${JSON.stringify(detail)}`,
+            Number(detail.code),
+            Number(detail.error_subcode),
+          )
+        }
         throwGraphError('Instagram metrics error', data)
       }
 
@@ -290,7 +386,13 @@ export async function getPostMetrics(instagramPostId: string): Promise<PostMetri
         commentCount: data.comments_count ?? 0,
       }
     },
-    { retries: 2, baseDelayMs: 2000 },
+    {
+      retries: 2,
+      baseDelayMs: 2000,
+      // Explícito, no por casualidad: hoy el mensaje de Meta no contiene ninguna
+      // de las palabras que `isRetryableError` busca, pero eso no está garantizado.
+      retryOn: (err) => !(err instanceof InstagramMediaUnavailableError) && isRetryableError(err),
+    },
   )
 }
 
@@ -348,7 +450,7 @@ export async function createSingleImagePost(
       const postId = publishData.id!
       log.info({ postId }, 'Instagram single-image post published')
 
-      return { id: postId, permalink: `https://www.instagram.com/p/${postId}/` }
+      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken) }
     },
     { retries: 2, baseDelayMs: 3000 },
   )

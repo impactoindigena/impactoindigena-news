@@ -84,10 +84,15 @@ The `instagramUpdateMetrics` job runs on a schedule (default: disabled):
 1. Fetches all `published` `InstagramPost` records from the last N days (`INSTAGRAM_METRICS_MAX_AGE_DAYS`, default 30)
 2. Calls `getPostMetrics()` for each, which fetches `like_count` + `comments_count` from the Graph API
 3. Updates `likeCount`, `commentCount`, `metricsUpdatedAt` on each record
+4. Returns `{ updated, failed, unavailable }` (and logs it). The admin route and the job ignore the value; the tests read it.
 
 No special "Insights" permission is required — basic media fields suffice.
 
 If the token is dead, the loop aborts on the first post and the job fails loudly instead of retrying every post (which is what produced ~1956 useless API calls during the July 2026 outage).
+
+**A post the API will not read (11B30, 13-dic-2026).** Meta answers `code 100` with `error_subcode 33` («does not exist, cannot be loaded due to missing permissions»). `getPostMetrics()` throws `InstagramMediaUnavailableError` (code and subcode on the exception) and `withRetry` is told not to retry it. `updateMetrics()` logs a warning, counts it under `unavailable` — **not** under `failed` — and goes on with the next post. It is not an auth error and it does not stop the loop. The check lives only in `getPostMetrics()`: in the publish calls the same code would mean something else. Since 20-nov-2026, seven posts failed this way on every run; they leave the window by themselves after `INSTAGRAM_METRICS_MAX_AGE_DAYS`. Measured on 13-dic-2026 **with a simulated response** carrying Meta's message (not against production): the old code already made **one** call per post for this error, because none of the words `isRetryableError` looks for appear in it. The plan (B23) said three; that is not reproduced, so the gain is in the count and the log, not in API calls. The key `error_subcode` is the one Meta documents and the one in the real expired-token response captured on 29-jul-2026 (`lib/instagram.test.ts`); no complete 100/33 response was ever captured. After the first run with this code, the log should say `unavailable: 7` — if it still says `failed: 7`, the key is named differently.
+
+**Deleted or no permission: the message does not say which.** If `unavailable` equals the number of posts in a run, suspect the account's permissions, not seven deletions.
 
 ### Token Refresh (`instagram_refresh_token`)
 
@@ -112,6 +117,8 @@ The Graph API requires a **3-step publish flow** with deliberate delays:
 1. `POST /{userId}/media` with `image_url` + `caption` → container ID (3s wait)
 2. `POST /{userId}/media_publish` with `creation_id` → published post ID
 
+**After either flow (11B31, 13-dic-2026):** `readPermalink()` does `GET /{postId}?fields=permalink` and keeps the real link (`https://www.instagram.com/p/<shortcode>/`). Until then the permalink was built from the numeric id, and Instagram identifies its posts by a different short code, so «Ver en Instagram» probably did not open the post (not checkable without a session). The read **never throws**: it runs after `media_publish`, when the post is already live, and an error `withRetry` retries (a network cut) would redo the whole pipeline and publish the carousel twice. On any failure, or if the value is not an `https` link to `instagram.com`, it logs a warning and keeps the old link built from the numeric id, because the panel reads «has a permalink» as «published» (`StoryEditForm`). The `permalink` of posts already published before this change stays the old, possibly wrong, link; nothing rewrites them.
+
 **Base URL:** `https://graph.instagram.com/v21.0`
 
 **Retry:** `withRetry({ retries: 2, baseDelayMs: 3000 })` wraps the full pipeline.
@@ -131,7 +138,7 @@ Key fields:
 | `slideUrls` | All slide URLs as string array (1 for single-image, 4 for carousel) |
 | `status` | `generating` → `draft` → `publishing` → `published` or `failed`. The two transient states exist because asset building and slide upload run in the background; the client polls. Both `draft` and `failed` accept an edit or a publish, so a failed post is fixed in place rather than deleted. |
 | `instagramPostId` | Instagram's returned post ID (set after publish) |
-| `permalink` | `https://www.instagram.com/p/:postId/` |
+| `permalink` | Real link read from the Graph API after publish; falls back to `https://www.instagram.com/p/:numericId/` if the read fails |
 | `publishedAt` | Timestamp of successful publish |
 | `likeCount` / `commentCount` | Engagement metrics (updated by cron) |
 | `metricsUpdatedAt` | Last metrics poll timestamp |
