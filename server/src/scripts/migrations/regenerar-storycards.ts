@@ -61,6 +61,15 @@ import { subirVariantesWeb } from '../../lib/imagen-variantes.js'
 
 export const PREFIJO_TARJETA = 'storycard-'
 export const PREFIJO_RESPALDO = 'social/original-storycard/'
+/**
+ * Los respaldos ya no viven en R2. El 13-dic-2026 las tres carpetas de respaldo
+ * (`social/original-png/`, `social/original/` y `social/original-storycard/`) se
+ * movieron a Google Drive para liberar espacio, y en su lugar quedó este aviso.
+ * Sin los respaldos, el script no sabe qué imágenes ya procesó: correrlo las
+ * procesaría otra vez, y `--revertir` no tendría qué restaurar. Por eso se niega.
+ * Para volver a usarlo, primero se suben los respaldos desde Drive y se borra el aviso.
+ */
+export const AVISO_RESPALDOS_EN_DRIVE = 'social/RESPALDOS-EN-DRIVE.txt'
 
 /**
  * Alto de la franja sin texto de una tarjeta compuesta. En `composeBrandedStoryCard` el texto
@@ -201,7 +210,25 @@ async function revertir(): Promise<void> {
   }
 }
 
+/** Falla cerrado: un error que no sea «no existe» corta la corrida en vez de dejarla pasar. */
+async function respaldosEnDrive(): Promise<boolean> {
+  try {
+    await client.send(new HeadObjectCommand({ Bucket, Key: AVISO_RESPALDOS_EN_DRIVE }))
+    return true
+  } catch (e) {
+    const status = (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+    if (status === 404) return false
+    throw e
+  }
+}
+
 async function main(): Promise<void> {
+  if (await respaldosEnDrive()) {
+    throw new Error(
+      `Los respaldos se movieron a Google Drive (ver ${AVISO_RESPALDOS_EN_DRIVE} en R2). ` +
+        'Sin ellos este script rehacería tarjetas ya regeneradas. Súbelos de vuelta antes de correrlo.',
+    )
+  }
   if (REVERTIR) return revertir()
 
   const logDir = path.resolve(process.cwd(), '.migraciones-log')
