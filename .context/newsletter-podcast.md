@@ -31,14 +31,19 @@ Generates markdown content in two phases:
 
 Converts the markdown content into a responsive HTML email and saves it to the newsletter record. The function both generates and persists the HTML (callers do not need to save separately).
 
-Template structure:
-- **Header** — Logo, tagline, four-color category strip (amber/teal/red/indigo), newsletter title (uppercase, bold)
-- **Intro** — Editorial intro paragraph(s) if present
-- **Issue sections** — Centered category headers with colored dot and decorative lines
-- **Story blocks** — Title (linked), publisher favicon + name + "original article" / "relevance analysis" links, body text or blockquote
-- **Support Us** — Ko-fi link with "Free. Independent. Without ads." tagline
-- **AI disclaimer** — "Curated and written with care by AI" + bug/mistake notice
-- **Footer** — Website link, Plunk `{{plunk_id}}` unsubscribe link
+Template structure (as built by `generateHtmlContent` in `services/newsletter.ts`; rewritten from the code on 13-dic-2026):
+- **Header** — green brand bar with the white horizontal logo (`/images/logo-horizontal-blanco.png`, `alt` «Voces Indígenas») and the tagline «Noticias de impacto para pueblos indígenas»
+- **Color strip** — 6 px, four equal blocks (amber / teal / red / indigo)
+- **Edition date** — uppercase. The newsletter title is **not** in the body, only in `<title>`
+- **Editor byline** — 40 px photo (`/images/editor-venancio.jpg`) and «Editor • date • N min de lectura»
+- **Intro** — editorial intro, only if present and not detected as English
+- **Flash** — «Lo urgente de esta edición», only if the edition has flash stories
+- **Stories** — issue headers with colored dot, then per story: linked title, publisher favicon + name, the links «artículo original ↗» and «análisis de relevancia», body text or blockquote
+- **Support** — «Gratuito. Independiente. Sin publicidad.» and «Un programa de la Fundación KM.», no link (Ko-fi is gone, director 2-3 oct-2026)
+- **AI disclosure** — «Curado y redactado con cuidado por IA» plus the notice that the AI can be wrong, with a `mailto:` to `contacto@fundacionkm.org`
+- **Footer** — green bar with links to the site, Twitter / X, Instagram and Feedback, and the line «Voces Indígenas • un programa de la Fundación KM • Chile • Cancelar suscripción». The unsubscribe link is Brevo's `{{unsubscribe}}` tag (Plunk's `{{plunk_id}}` is gone)
+
+**Brand in the body (verified 13-dic-2026):** the sender name is «Impacto Indígena News» (rebrand stage 3, 25-nov-2026) but the logo `alt` and the footer line still say «Voces Indígenas». Not changed: it is the sent product and the logo image itself has not been checked.
 
 ### Carousel images (`POST /api/admin/newsletters/:id/carousel`)
 
@@ -78,8 +83,6 @@ A live send (`sendLive`, called by the `send_newsletter` and `send_weekly_newsle
 **Scheduling, fixed 7-nov-2026:** with `scheduledFor`, `brevo.sendCampaign` sets `scheduledAt` and returns; it no longer calls `sendNow`, which Brevo's specification (swagger v3) describes as sending «immediately by scheduling it for the current time». Until that day a scheduled send went out at once, and the test asserted that behaviour. The panel does not offer scheduling (`NewsletterDetail.tsx` sends without a date); the `send-live` route accepts `scheduledFor`.
 
 **Tab title of `/archivo/:id`** (7-nov-2026): `tituloDePestana` no longer appends « — Voces Indígenas» to an edition whose title already carries the brand (18 of 52 did). The 34 editions sent before the rebrand keep their «Impacto Indígena — …» title on purpose: that is how they were sent.
-
-**Stale in this file:** the HTML template section still describes a Ko-fi link and Plunk's unsubscribe tag. Ko-fi is gone from the code (director, 2-3 oct-2026) and the provider is Brevo.
 
 **Editor photo (2-nov-2026, with the director's permission):** the byline photo lives at `client/public/images/editor-venancio.jpg`, served as `${config.siteUrl}/images/editor-venancio.jpg`. Until then every email loaded it from `impactoindigena.com/wp-content/…/vc-vertical.webp`: another brand's WordPress, a WebP several desktop email clients don't show, 804×921 px and 125,738 bytes for a 40 px circle, squashed wherever `object-fit` is ignored. Now it is a 120×120 JPEG cropped to the face (6,081 bytes). `newsletter.test.ts` checks that the email points to the site and that the file is a square JPEG under 20 KB.
 

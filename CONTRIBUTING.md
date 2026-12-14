@@ -1,6 +1,6 @@
-# Contributing to Voces Indígenas
+# Contributing to Impacto Indígena News
 
-Thanks for your interest in contributing to Voces Indígenas! This is a non-commercial, AI-curated news platform built to surface stories that matter to indigenous peoples. The project is open source under AGPL v3 and is a program and public good of Fundación KM. Whether you're fixing a bug, suggesting a feature, or improving documentation, your help is welcome.
+Thanks for your interest in contributing to Impacto Indígena News! This is a non-commercial, AI-curated news platform built to surface stories that matter to indigenous peoples. The project is open source under AGPL v3 and is a program and public good of Fundación KM. Whether you're fixing a bug, suggesting a feature, or improving documentation, your help is welcome.
 
 ## Getting Started
 
@@ -8,7 +8,7 @@ See [README.md](README.md) for local development setup (prerequisites, database,
 
 Once you're up and running, two directories are worth knowing before you change anything:
 
-- **`.context/`** documents how each subsystem is built — content extraction, LLM analysis, newsletter pipeline, authentication, the six social channels, and more. [`.context/README.md`](.context/README.md) indexes all 25 files by area. Read the relevant one before modifying a subsystem.
+- **`.context/`** documents how each subsystem is built — content extraction, LLM analysis, newsletter pipeline, authentication, the six social channels, and more. [`.context/README.md`](.context/README.md) indexes every file by area. Read the relevant one before modifying a subsystem.
 - **`.specs/`** holds behavioral specifications in Allium. They define what the system *guarantees*: domain rules, entities, invariants. When a spec and a context file disagree, **the spec is authoritative** and the context file is what gets corrected.
 
 If your change alters domain behavior — a new rule, a modified transition, a new entity — update the affected spec too.
@@ -56,7 +56,7 @@ Write clear, descriptive commit messages. Keep changes focused — one logical c
 
 ## Contributor License Agreement
 
-Voces Indígenas is a program and public good of [Fundación KM](https://fundacionkm.org), a nonprofit based in Temuco, Chile, which holds the copyright of this adaptation. The code is licensed under [AGPL v3](LICENSE).
+Impacto Indígena News is a program and public good of [Fundación KM](https://fundacionkm.org), a nonprofit based in Temuco, Chile, which holds the copyright of this adaptation. The code is licensed under [AGPL v3](LICENSE).
 
 To keep the project sustainable as a public good, we use a lightweight contributor agreement:
 

@@ -29,7 +29,7 @@ Alrededor de ese núcleo hay funcionalidad que el pipeline alimenta:
 | **Datos abiertos** | Endpoint de datos agregados, widgets embebibles y API pública documentada |
 | **Analítica propia** | Medición de visitas sin cookies ni terceros, con filtro de bots y retención acotada |
 
-El programador in-process ejecuta **28 jobs** distintos, desde el pipeline hasta la renovación de tokens de redes sociales y la limpieza de datos por retención legal.
+El programador in-process ejecuta **31 jobs** distintos, desde el pipeline hasta la renovación de tokens de redes sociales y la limpieza de datos por retención legal.
 
 ## Cómo se organiza la cobertura
 
@@ -126,8 +126,9 @@ Configura `LLM_PROVIDER` en `server/.env`:
 
 | Valor | Variables requeridas |
 |-------|---------------------|
-| `azure` (recomendado) | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT_*` |
-| `openai` | `OPENAI_API_KEY` |
+| `anthropic` | `ANTHROPIC_API_KEY`; opcionales `ANTHROPIC_MODEL_SMALL`, `ANTHROPIC_MODEL_MEDIUM`, `ANTHROPIC_MODEL_LARGE`. Es el proveedor del sitio en producción desde el 21-nov-2026. Solo mueve los modelos de chat: embeddings, imágenes y voz siguen en Azure, así que `AZURE_OPENAI_*` hace falta igual |
+| `azure` | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT_*` |
+| `openai` (valor por defecto si no se define) | `OPENAI_API_KEY` |
 | `openrouter` | `OPENROUTER_API_KEY` |
 
 `server/.env.sample` documenta todas las variables, agrupadas por bloque y marcando cuáles son obligatorias.
@@ -210,7 +211,7 @@ impactoindigena-news/
 ├── server/          # Express backend (Prisma + LangChain; Claude y Azure OpenAI)
 ├── shared/          # Tipos y constantes compartidos
 ├── .specs/          # Especificaciones de comportamiento (Allium) — qué garantiza el sistema
-├── .context/        # Documentación de implementación (26 archivos) — cómo está construido
+├── .context/        # Documentación de implementación (un archivo por subsistema) — cómo está construido
 ├── .plans/          # Planes de desarrollo activos
 │   └── completed/   # Planes completados (archivo)
 ├── .github/

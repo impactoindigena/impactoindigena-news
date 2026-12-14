@@ -310,8 +310,10 @@ type StorySnippet = {
 
 async function sendAlertEmail(email: string, token: string, topics: string[], stories: StorySnippet[]): Promise<void> {
   // Token-based link: the reader's email must not travel in URLs (it leaks
-  // into logs and referrers). The legacy ?unsubscribe=<email> path stays
-  // supported server-side for links already delivered.
+  // into logs and referrers). The legacy ?unsubscribe=<email> path was
+  // removed on 8-sep-2026 (see the note above, where `unsubscribeFromAlerts`
+  // used to live): an old link no longer unsubscribes anyone, and
+  // AlertsPage only explains how to use the token link.
   const unsubUrl  = `${CLIENT_URL}/alertas?unsubscribe_token=${token}`
   const topicList = escapeHtml(topics.join(', '))
 

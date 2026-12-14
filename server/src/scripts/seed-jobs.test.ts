@@ -145,4 +145,22 @@ describe('la cadena del pipeline mantiene su orden', () => {
     const faltan = conHandler.filter((j) => !declarados.has(j))
     expect(faltan, `estos jobs tienen handler y no estan en el seed: ${faltan.join(', ')}`).toEqual([])
   })
+
+  it('todo job con handler tiene su fila en .context/scheduler.md', () => {
+    // 13-dic-2026 (11A13). La tabla «Registered Jobs» listaba 16 de los 31 jobs:
+    // los de Instagram, LinkedIn y Facebook, los envios de boletines y alertas y
+    // el carril de marca llegaron despues y nadie la actualizo. Quien lee esa
+    // tabla para saber que corre en el servidor se quedaba con la mitad. El test
+    // de arriba cubre el seed; este cubre la documentacion.
+    const handlers = readFileSync(path.resolve(__dirname, '../jobs/handlers.ts'), 'utf8')
+    const bloque = handlers.slice(handlers.indexOf('JOB_HANDLERS'))
+    const conHandler = [...bloque.matchAll(/^\s{2}(\w+):\s/gm)].map((m) => m[1])
+    expect(conHandler.length, 'no se pudo leer el registro de handlers').toBeGreaterThan(10)
+
+    const doc = readFileSync(path.resolve(__dirname, '../../../.context/scheduler.md'), 'utf8')
+    const tabla = doc.slice(doc.indexOf('## Registered Jobs'), doc.indexOf('## Adding a New Job'))
+    const filas = new Set([...tabla.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]))
+    const faltan = conHandler.filter((j) => !filas.has(j))
+    expect(faltan, `estos jobs tienen handler y no estan en la tabla de .context/scheduler.md: ${faltan.join(', ')}`).toEqual([])
+  })
 })
