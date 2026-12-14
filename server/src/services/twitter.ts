@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
+import { config } from '../config.js'
 import { createTweet, getTweetMetrics, isTwitterConfigured } from '../lib/twitter.js'
 import { conAvisoDeIndependencia, sinAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
@@ -197,8 +198,10 @@ export async function updateMetrics() {
     return
   }
 
+  // `TWITTER_METRICS_MAX_AGE_DAYS` (7 por defecto), como los otros cinco canales.
+  // Hasta el 13-dic-2026 estaba fijo en 7 y la variable no la leía nadie.
   const cutoff = new Date()
-  cutoff.setDate(cutoff.getDate() - 7)
+  cutoff.setDate(cutoff.getDate() - config.twitter.metrics.maxAgeDays)
 
   const posts = await prisma.twitterPost.findMany({
     where: {

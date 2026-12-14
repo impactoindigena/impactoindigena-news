@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { EditPanel, PANEL_BODY, PANEL_FOOTER } from './EditPanel'
 import { Button } from '../ui/Button'
 import { LoadingSpinner } from '../ui/LoadingSpinner'
+import { SITE_HOST } from '../../config'
 
 export interface BlueskyDraft {
   id: string
@@ -156,7 +157,7 @@ export function BlueskyDraftPanel({
                 <div className="flex items-start gap-2">
                   <span className="shrink-0 text-neutral-400">Card:</span>
                   <span className="text-brand-800 break-all">
-                    actuallyrelevant.com/stories/{draft.story.slug || '...'}
+                    {SITE_HOST}/stories/{draft.story.slug || '...'}
                   </span>
                 </div>
                 <div className="flex items-start gap-2">

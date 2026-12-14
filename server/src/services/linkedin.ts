@@ -209,9 +209,16 @@ export async function publishPost(postId: string) {
       : (story.imageUrl ? [story.imageUrl] : [])
     // 3000: tope de caracteres del texto de un post en LinkedIn. La línea de IA
     // va después del aviso y las dos caben enteras.
-    const texto = conAvisoDeIndependencia(post.postText, avisoIndependencia, { tope: 3000 - AI_LABEL.length - 2 })
+    //
+    // `createUgcPost` suma `\n\n<enlace>` DESPUÉS de este texto (lib/linkedin.ts,
+    // en la ruta del documento y en la de imágenes). Hasta el 13-dic-2026 el tope
+    // se aplicaba sin contarlo, y un post largo salía con texto + aviso + línea de
+    // IA al límite y el enlace encima, pasado de 3000. Se reserva acá porque es
+    // donde se sabe qué es lo que no se puede cortar: la línea de IA nunca.
+    const comentarioMax = 3000 - (2 + storyUrl.length)
+    const texto = conAvisoDeIndependencia(post.postText, avisoIndependencia, { tope: comentarioMax - AI_LABEL.length - 2 })
     const result = await createUgcPost(
-      withAiLabel(texto, 3000),
+      withAiLabel(texto, comentarioMax),
       storyUrl,
       story.title ?? story.sourceTitle,
       story.summary || '',

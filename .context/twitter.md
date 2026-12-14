@@ -62,7 +62,7 @@ Since draft generation reuses Bluesky's text, running both channels in the same 
 
 ## Metrics
 
-`twitter_update_metrics` is not a registered job: metrics refresh only from the admin button (`updateMetrics()`), which reads posts published in the last 7 days (hardcoded, unlike other channels' configurable `maxAgeDays`) and updates `likeCount`, `retweetCount`, `replyCount`, `quoteCount`.
+`twitter_update_metrics` is not a registered job: metrics refresh only from the admin button (`updateMetrics()`), which reads posts published in the last `TWITTER_METRICS_MAX_AGE_DAYS` days (7 by default, like the other channels' `maxAgeDays`; until 13-dic-2026 it was hardcoded to 7 and the variable was read by nothing) and updates `likeCount`, `retweetCount`, `replyCount`, `quoteCount`.
 
 ## Database Model (`TwitterPost`)
 
@@ -87,7 +87,7 @@ Since draft generation reuses Bluesky's text, running both channels in the same 
 | `TWITTER_ACCESS_TOKEN` | Yes (for Twitter) | `''` | Account access token |
 | `TWITTER_ACCESS_TOKEN_SECRET` | Yes (for Twitter) | `''` | Account access token secret |
 | `TWITTER_AUTO_POST_ENABLED` | No | `false` | Include Twitter in `social_auto_post` |
-| `TWITTER_METRICS_MAX_AGE_DAYS` | No | `7` | Present in config but unused: `updateMetrics()` hardcodes 7 days |
+| `TWITTER_METRICS_MAX_AGE_DAYS` | No | `7` | How many days back `updateMetrics()` looks for published tweets to refresh |
 
 ## Key Files
 

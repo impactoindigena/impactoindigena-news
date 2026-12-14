@@ -240,3 +240,20 @@ describe('el proveedor de IA que procesa las noticias esta declarado', () => {
     expect(fuente).not.toMatch(/Azure OpenAI<\/td>\s*<td[^>]*>Clasificación/)
   })
 })
+
+describe('la tabla de encargados se puede recorrer con el teclado', () => {
+  it('su contenedor con scroll horizontal es una región enfocable y con nombre', () => {
+    // 13-dic-2026 (11A17). La tabla va dentro de un `overflow-x-auto`: en una
+    // pantalla angosta se desplaza de lado, y un `div` con scroll que no es
+    // enfocable no se puede mover con el teclado (axe: scrollable-region-focusable;
+    // Chrome lo arregla solo desde la 130, Safari no). jsdom no calcula el
+    // desbordamiento, asi que no se mide el scroll: se fija lo que lo hace posible.
+    renderPage(<PrivacyPage />)
+    const tabla = screen.getAllByText('OpenStreetMap').find((n) => n.tagName === 'TD')!.closest('table')!
+    const region = tabla.parentElement!
+    expect(region.className).toMatch(/overflow-x-auto/)
+    expect(region).toHaveAttribute('tabindex', '0')
+    expect(region).toHaveAttribute('role', 'region')
+    expect(screen.getByRole('region', { name: /encargados de tratamiento y destinatarios/i })).toBe(region)
+  })
+})

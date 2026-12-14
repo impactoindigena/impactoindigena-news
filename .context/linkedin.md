@@ -34,6 +34,7 @@ A document post is LinkedIn's native carousel: whole slides, swiped one by one.
 |---|---|
 | `LINKEDIN_API_VERSION` (default `202611`) | The REST API requires a `LinkedIn-Version` header; each version is sunset ~12 months after release |
 | `commentary` goes through `aLittleText()` | The Posts API parses «little» text: an unescaped `(` truncates the post. `#Word` is left as a hashtag |
+| The 3000-character cap counts the article link | `createUgcPost` appends `\n\n<article link>` AFTER the text it receives (document and image paths). `publishPost` reserves `2 + link length` when it applies the cap, so text + independence notice + AI line + link fit together and the AI line is never what gets cut. Until 13-dic-2026 the cap ignored the link and a long post could go out over 3000. The draft cap (2900, `generateDraft`) is a separate, earlier trim |
 | Any non-401 failure → gallery | Permission, sunset version or processing failure: the post still goes out as before. A 401 stops everything, as elsewhere |
 | One image → never a document | A single photo is not a carousel |
 

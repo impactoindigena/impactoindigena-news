@@ -138,9 +138,24 @@ export default function AdminLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   useAdminTheme()
 
-  // Try to restore session when accessing admin routes directly
+  // Try to restore session when accessing admin routes directly.
+  //
+  // `restoreIntentada` existe por el enlace directo en frío (13-dic-2026, 11A17):
+  // el proveedor de auth arranca con `isLoading=false` y `user=null` (no restaura
+  // en las páginas públicas), así que en el primer render de `/admin/analytics` la
+  // guarda de abajo veía «sin sesión» y mandaba a `/admin/login` ANTES de que la
+  // restauración terminara. `LoginPage` la completaba y, ya con sesión, mandaba a
+  // `/admin`: el enlace profundo se perdía. Hasta que el intento no termina no se
+  // decide nada.
+  const [restoreIntentada, setRestoreIntentada] = useState(false)
   useEffect(() => {
-    tryRestoreSession()
+    let vigente = true
+    tryRestoreSession().finally(() => {
+      if (vigente) setRestoreIntentada(true)
+    })
+    return () => {
+      vigente = false
+    }
   }, [tryRestoreSession])
 
   // ⌘K / Ctrl+K toggles the command palette from anywhere in the admin.
@@ -155,7 +170,7 @@ export default function AdminLayout() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  if (isLoading) {
+  if (isLoading || !restoreIntentada) {
     return (
       <main className="flex items-center justify-center min-h-screen">
         <h1 className="sr-only">Loading</h1>

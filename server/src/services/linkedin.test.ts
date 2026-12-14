@@ -318,3 +318,62 @@ describe('aviso de independencia (regla 2)', () => {
     expect(mockLib.createUgcPost.mock.calls[0][4]).toEqual(NUEVAS)
   })
 })
+
+// ---------------------------------------------------------------------------
+// 13-dic-2026 (11A17): el enlace que `createUgcPost` suma al final cuenta en el tope
+// ---------------------------------------------------------------------------
+
+describe('el tope de 3000 cuenta el enlace que createUgcPost suma al final', () => {
+  const AVISO = 'Aviso de independencia: esta nota menciona a una organización que es cliente de impactoindigena.legal.'
+  const ENLACE = 'https://impactoindigena.news/stories/titular'
+  // 4.800 caracteres: pasa de largo cualquier tope.
+  const LARGO = 'palabra '.repeat(600)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockAviso.lineaDeAvisoParaPublicar.mockResolvedValue(null)
+    mockPrisma.linkedInPost.update.mockResolvedValue({})
+    mockLib.isLinkedInConfigured.mockReturnValue(true)
+    mockLib.createUgcPost.mockResolvedValue({ id: 'urn:li:share:1', permalink: 'https://linkedin.com/x' })
+  })
+
+  async function publicarLargo() {
+    mockPrisma.linkedInPost.findUnique.mockResolvedValue({
+      id: 'li-1', status: 'draft', postText: LARGO, slideUrls: NUEVAS, story: noticia(),
+    })
+    await publishPost('li-1')
+    const [texto, enlace] = mockLib.createUgcPost.mock.calls[0] as [string, string]
+    return { texto, enlace, comentario: `${texto}\n\n${enlace}` }
+  }
+
+  it('un texto largo, con la línea de IA y el enlace, no pasa de 3000 y la línea de IA queda entera', async () => {
+    const { AI_LABEL } = await import('../lib/ai-label.js')
+    const { texto, enlace, comentario } = await publicarLargo()
+
+    expect(enlace).toBe(ENLACE)
+    expect(comentario.length).toBeLessThanOrEqual(3000)
+    // No se recortó de más: el comentario aprovecha el tope.
+    expect(comentario.length).toBeGreaterThan(2990)
+    expect(texto.endsWith(AI_LABEL)).toBe(true)
+  })
+
+  it('con aviso de independencia también, y el aviso queda entero', async () => {
+    const { AI_LABEL } = await import('../lib/ai-label.js')
+    mockAviso.lineaDeAvisoParaPublicar.mockResolvedValue(AVISO)
+    const { texto, comentario } = await publicarLargo()
+
+    expect(comentario.length).toBeLessThanOrEqual(3000)
+    expect(texto).toContain(`\n\n${AVISO}\n\n${AI_LABEL}`)
+  })
+
+  it('el texto guardado en el post es el recortado, sin la línea de IA ni el enlace', async () => {
+    const { AI_LABEL } = await import('../lib/ai-label.js')
+    await publicarLargo()
+
+    const guardado = (mockPrisma.linkedInPost.update.mock.calls[0][0] as any).data.postText as string
+    expect(guardado).not.toContain(AI_LABEL)
+    expect(guardado).not.toContain(ENLACE)
+    expect(guardado.length + 2 + AI_LABEL.length + 2 + ENLACE.length).toBeLessThanOrEqual(3000)
+  })
+})
+

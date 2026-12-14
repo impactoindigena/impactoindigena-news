@@ -189,12 +189,14 @@ export default function PrivacyPage() {
           </p>
 
           {/* 6. Encargados */}
-          <h2 className="section-heading mt-10">Encargados de tratamiento y destinatarios</h2>
+          <h2 id="encargados-titulo" className="section-heading mt-10">Encargados de tratamiento y destinatarios</h2>
           <p>
             No vendemos ni cedemos tus datos a terceros para fines propios de
             estos. Solo los tratan, por cuenta nuestra, los siguientes encargados:
           </p>
-          <div className="overflow-x-auto mt-4">
+          {/* Región con scroll horizontal: sin tabIndex un lector que navega con teclado
+              no puede desplazarla (axe: scrollable-region-focusable). 13-dic-2026. */}
+          <div className="overflow-x-auto mt-4 rounded focus-visible:ring-2 focus-visible:ring-brand-500" role="region" aria-labelledby="encargados-titulo" tabIndex={0}>
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-neutral-200">

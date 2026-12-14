@@ -52,6 +52,9 @@ describe('cada red publica con la línea de IA, no con el borrador crudo', () =>
   it('LinkedIn', () => {
     const fuente = servicio('linkedin')
     expect(fuente).toMatch(/const texto = conAvisoDeIndependencia\(post\.postText, /)
-    expect(fuente).toMatch(/createUgcPost\(\s*withAiLabel\(texto, 3000\)/)
+    // El tope es `comentarioMax` (3000 menos el `\n\n<enlace>` que createUgcPost suma
+    // después; 13-dic-2026). Lo que se fija es que el texto sale con la línea de IA.
+    expect(fuente).toMatch(/createUgcPost\(\s*withAiLabel\(texto, comentarioMax\)/)
+    expect(fuente).toMatch(/const comentarioMax = 3000 - \(2 \+ storyUrl\.length\)/)
   })
 })
