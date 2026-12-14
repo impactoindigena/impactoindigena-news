@@ -1,4 +1,5 @@
 import { Helmet } from 'react-helmet-async'
+import { useTranslation } from 'react-i18next'
 import { GITHUB_REPO_URL } from '../config'
 import { SEO, CommonOgTags } from '../lib/seo'
 import StructuredData from '../components/StructuredData'
@@ -47,6 +48,7 @@ const SOCIAL_CREDITS: Credit[] = [
 ]
 
 function CreditList({ title, credits }: { title: string; credits: Credit[] }) {
+  const { t } = useTranslation()
   return (
     <>
       <h2 className="section-heading mt-8">{title}</h2>
@@ -60,7 +62,7 @@ function CreditList({ title, credits }: { title: string; credits: Credit[] }) {
               className="text-brand-800 hover:text-brand-700 font-medium"
             >
               {credit.name}
-              <span className="sr-only"> (opens in new tab)</span>
+              <span className="sr-only"> {t('storyCard.opensInNewTab')}</span>
             </a>
             <span className="text-neutral-500"> &mdash; {credit.description}</span>
           </li>
@@ -71,6 +73,7 @@ function CreditList({ title, credits }: { title: string; credits: Credit[] }) {
 }
 
 export default function ThankYouPage() {
+  const { t } = useTranslation()
   return (
     <>
       <Helmet>
@@ -110,7 +113,7 @@ export default function ThankYouPage() {
             className="text-brand-800 hover:text-brand-700 underline focus-visible:ring-2 focus-visible:ring-brand-500 rounded"
           >
             open source on GitHub
-            <span className="sr-only"> (opens in new tab)</span>
+            <span className="sr-only"> {t('storyCard.opensInNewTab')}</span>
           </a>
           .
         </p>
@@ -135,7 +138,7 @@ export default function ThankYouPage() {
               className="text-brand-800 hover:text-brand-700"
             >
               ToolPilot.ai
-              <span className="sr-only"> (opens in new tab)</span>
+              <span className="sr-only"> {t('storyCard.opensInNewTab')}</span>
             </a>
           </p>
         </div>

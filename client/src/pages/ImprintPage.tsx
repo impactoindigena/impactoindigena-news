@@ -1,9 +1,11 @@
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { GITHUB_REPO_URL, GITHUB_LICENSE_URL } from "../config";
 import { SEO, CommonOgTags } from "../lib/seo";
 
 export default function ImprintPage() {
+  const { t } = useTranslation();
   return (
     <>
       <Helmet>
@@ -57,7 +59,7 @@ export default function ImprintPage() {
               className="text-brand-800 hover:text-brand-700"
             >
               Actually Relevant
-              <span className="sr-only"> (opens in new tab)</span>
+              <span className="sr-only"> {t("storyCard.opensInNewTab")}</span>
             </a>
             , open source under the{" "}
             <a
@@ -67,7 +69,7 @@ export default function ImprintPage() {
               className="text-brand-800 hover:text-brand-700"
             >
               GNU AGPL v3 license
-              <span className="sr-only"> (opens in new tab)</span>
+              <span className="sr-only"> {t("storyCard.opensInNewTab")}</span>
             </a>
             . Source code is available on{" "}
             <a
@@ -77,7 +79,7 @@ export default function ImprintPage() {
               className="text-brand-800 hover:text-brand-700"
             >
               GitHub
-              <span className="sr-only"> (opens in new tab)</span>
+              <span className="sr-only"> {t("storyCard.opensInNewTab")}</span>
             </a>
             .
           </p>
