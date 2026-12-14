@@ -43,7 +43,7 @@ Template structure (as built by `generateHtmlContent` in `services/newsletter.ts
 - **AI disclosure** — «Curado y redactado con cuidado por IA» plus the notice that the AI can be wrong, with a `mailto:` to `contacto@fundacionkm.org`
 - **Footer** — green bar with links to the site, Twitter / X, Instagram and Feedback, and the line «Voces Indígenas • un programa de la Fundación KM • Chile • Cancelar suscripción». The unsubscribe link is Brevo's `{{unsubscribe}}` tag (Plunk's `{{plunk_id}}` is gone)
 
-**Brand in the body (verified 13-dic-2026):** the sender name is «Impacto Indígena News» (rebrand stage 3, 25-nov-2026) but the logo `alt` and the footer line still say «Voces Indígenas». Not changed: it is the sent product and the logo image itself has not been checked.
+**Brand in the body (verified 13-dic-2026):** the sender name is «Impacto Indígena News» (rebrand stage 3, 25-nov-2026) but the logo `alt` and the footer line still say «Voces Indígenas». The logo image itself is already the new mark (star plus «Impacto Indígena News», since `4f042d2`, 25-nov-2026; opened and checked 13-dic-2026), so only those two strings are stale. Not changed: it is the sent product.
 
 ### Carousel images (`POST /api/admin/newsletters/:id/carousel`)
 
