@@ -656,6 +656,10 @@ export const config = {
     autoPost: {
       enabled: process.env.INSTAGRAM_AUTO_POST_ENABLED === 'true',
     },
+    // Un borrador que lleva más de estos minutos en `generating` quedó colgado
+    // (el servidor se reinició a mitad del armado): se descarta y se rehace.
+    // Armar uno tarda un par de minutos; el margen es holgado a propósito.
+    generatingStaleMinutes: parseInt(process.env.INSTAGRAM_GENERATING_STALE_MINUTES || '60', 10),
     metrics: {
       maxAgeDays: parseInt(process.env.INSTAGRAM_METRICS_MAX_AGE_DAYS || '30', 10),
     },

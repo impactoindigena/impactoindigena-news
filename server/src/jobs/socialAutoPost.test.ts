@@ -206,7 +206,7 @@ describe('runSocialAutoPost', () => {
       await runSocialAutoPost()
 
       expect(mockChannels.instagram.generateDraft).toHaveBeenCalledWith('story-1', { esperar: true })
-      expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-1')
+      expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-1', { esperar: true })
     })
 
     it('no publica un borrador rechazado por los candados', async () => {
@@ -247,7 +247,7 @@ describe('runSocialAutoPost', () => {
 
         expect(mockChannels.instagram.generateDraft).toHaveBeenNthCalledWith(2, 'story-2', { esperar: true })
         expect(mockChannels.instagram.publishPost).toHaveBeenCalledTimes(1)
-        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2')
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2', { esperar: true })
         // Comprueba antes de publicar que la nueva siga visible, igual que con la primera.
         expect(mockWithheld).toHaveBeenCalledWith(['story-2'])
       })
@@ -263,7 +263,23 @@ describe('runSocialAutoPost', () => {
         await runSocialAutoPost()
 
         expect(mockChannels.instagram.publishPost).toHaveBeenCalledTimes(1)
-        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2')
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2', { esperar: true })
+      })
+
+      // Otro proceso (el panel, una corrida solapada) está armando ese borrador:
+      // mandarlo a publicar fallaba con «Can only publish draft posts».
+      it('un borrador que todavía se está armando no se publica: prueba la siguiente', async () => {
+        mockSocial.pickBestStoryForSocial
+          .mockResolvedValueOnce({ storyId: 'story-1', reasoning: 'best' })
+          .mockResolvedValueOnce({ storyId: 'story-2', reasoning: 'next' })
+        mockChannels.instagram.generateDraft
+          .mockResolvedValueOnce({ id: 'ig-1', status: 'generating' })
+          .mockResolvedValueOnce({ id: 'ig-2', status: 'draft' })
+
+        await runSocialAutoPost()
+
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledTimes(1)
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2', { esperar: true })
       })
 
       it('la siguiente sale de las que quedan: ni la ya probada ni las que el canal ya resolvió', async () => {
@@ -281,7 +297,7 @@ describe('runSocialAutoPost', () => {
         await runSocialAutoPost()
 
         expect(mockSocial.pickBestStoryForSocial).toHaveBeenNthCalledWith(2, ['story-2', 'story-4'])
-        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-4')
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-4', { esperar: true })
       })
 
       it('respeta el tope de intentos y no publica nada si todos se rechazan', async () => {
@@ -332,7 +348,7 @@ describe('runSocialAutoPost', () => {
         await runSocialAutoPost()
 
         expect(mockChannels.linkedin.generateDraft).toHaveBeenCalledWith('story-1')
-        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2')
+        expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2', { esperar: true })
       })
     })
 

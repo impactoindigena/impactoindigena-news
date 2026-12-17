@@ -107,7 +107,9 @@ function getEnabledChannels(): ChannelConfig[] {
       // Espera el borrador para publicarlo en esta misma corrida (ver
       // GenerateDraftOptions en services/instagram.ts).
       generateDraft: (storyId) => generateInstagramDraft(storyId, { esperar: true }),
-      publishPost: (postId) => publishInstagramPost(postId),
+      // También espera la publicación: si Meta la rechaza, lanza y la corrida lo
+      // registra como fallo del canal, en vez de anotarla como publicada.
+      publishPost: (postId) => publishInstagramPost(postId, { esperar: true }),
     })
   }
 
@@ -211,7 +213,12 @@ async function publicarEnCanal(channel: ChannelConfig, primera: string, candidat
     // devolvio el carrusel, fallo el dibujo): no tiene laminas que publicar.
     // El 23-nov-2026 se mando a publicar uno asi y el canal perdio la franja
     // con «No images available». Se trata como un rechazo: siguiente candidata.
-    const sinBorrador = draft.status === 'rejected' || draft.status === 'failed'
+    //
+    // `generating` llega solo si otro proceso está armando ese borrador (el
+    // panel, o una corrida que se solapó): todavía no hay qué publicar, y
+    // mandarlo a publicar fallaba con «Can only publish draft posts» y perdía la
+    // franja. Se pasa a la siguiente, igual que un rechazo.
+    const sinBorrador = draft.status === 'rejected' || draft.status === 'failed' || draft.status === 'generating'
 
     if (!sinBorrador) {
       // Candidates were filtered minutes ago (LLM pick, drafts, 2 s between
@@ -232,6 +239,8 @@ async function publicarEnCanal(channel: ChannelConfig, primera: string, candidat
     // queda en el post para verlo en el panel.
     if (draft.status === 'failed') {
       log.warn({ channel: channel.name, storyId, postId: draft.id, intento }, 'draft generation failed; not published')
+    } else if (draft.status === 'generating') {
+      log.warn({ channel: channel.name, storyId, postId: draft.id, intento }, 'draft still being generated elsewhere; not published')
     } else {
       log.warn({ channel: channel.name, storyId, postId: draft.id, intento }, 'draft rejected by the carousel guards; not published')
     }

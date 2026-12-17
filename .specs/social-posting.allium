@@ -206,7 +206,9 @@ rule NextCandidateAfterRejection {
     -- 2026-11-23: a draft whose generation failed (no slides) takes the same
     -- path. It is never published, and it is not a done status: a later run
     -- may draft that story again.
-    when: SocialPost.status becomes rejected or generation_failed
+    -- 2026-12-17: so does a draft returned still `generating` (another
+    -- process is building it): there is nothing to publish yet.
+    when: SocialPost.status becomes rejected or generation_failed or still_generating
         during SocialAutoPostJobRuns for channel
     requires: attempts(channel, this run) < config.tries_per_channel  -- default 3
     let remaining = candidates
@@ -262,9 +264,17 @@ rule RegenerateDraft {
     let existing = SocialPost where story = story and channel = channel.name
     requires: exists existing
 
-    if existing.status = generating
+    if (existing.status = generating and not stale_generating(existing))
         or (existing.status = draft and not built_by_previous_generator(existing)):
         ensures: return existing                          -- idempotent reopen
+    else if existing.status = generating:
+        -- 2026-12-17: untouched for more than
+        -- config.instagram.generating_stale_minutes (default 60). A server
+        -- restart cut the background work and nothing would finish it; before,
+        -- it was returned forever and the auto-post lost the slot every time
+        -- that story was picked.
+        ensures: not exists existing
+        ensures: GenerateDraft(story, channel)
     else if existing.status in [failed, rejected, draft] and channel.is_retriable:
         -- `draft` here is an Instagram draft from the previous generator
         -- (AI summary, before 2026-10-25): it is never published.
@@ -386,6 +396,9 @@ rule InstagramPublishesInBackground {
     ensures: post.status = publishing
     ensures: post.error = null
     ensures: UploadInstagramSlides(post)
+    -- The auto-post job (2026-12-17) waits for the upload and fails the
+    -- channel when it settles on `failed`, instead of logging a success the
+    -- panel later contradicts. The admin panel still returns at once.
 }
 
 -- ─── Duplicate Prevention ──────────────────────────────────────────
