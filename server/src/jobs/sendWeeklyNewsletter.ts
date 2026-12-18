@@ -1,9 +1,10 @@
 /**
  * sendWeeklyNewsletter — Monday morning digest of the previous week.
  *
- * Runs every Monday (cron: 0 9 * * 1, ~9 AM Chile time).
+ * Runs every Monday (seeded as cron `0 6 * * 1`, Chile time; the schedule that
+ * counts is the `job_runs` row, which the seed never overwrites).
  * Covers stories from the past 7 days, sends live to all subscribers.
- * Title format: "Voces Indígenas — Semana N° XX — Del DD al DD de MMMM de YYYY"
+ * Title format: "Impacto Indígena News — Semana N° XX (D–D de MMMM de YYYY)"
  */
 import { createLogger } from '../lib/logger.js'
 import prisma from '../lib/prisma.js'
@@ -27,7 +28,7 @@ function isoWeekNumber(date: Date): number {
   return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
 }
 
-/** Title for the weekly newsletter, e.g. "Voces Indígenas — Semana N° 21 (18–24 mayo 2026)" */
+/** Title for the weekly newsletter, e.g. "Impacto Indígena News — Semana N° 21 (18–24 de mayo de 2026)" */
 function weeklyTitle(date: Date): string {
   const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
     'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']

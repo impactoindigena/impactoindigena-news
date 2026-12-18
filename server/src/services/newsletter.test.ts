@@ -100,6 +100,21 @@ describe('generateHtmlContent', () => {
     expect(html).not.toMatch(/\.webp/)
   })
 
+  // El 25-nov-2026 el medio volvió a llamarse Impacto Indígena News («Voces Indígenas» quedó
+  // para la columna y el podcast). El PNG del logo y el remitente ya decían la marca nueva,
+  // pero el `alt` del encabezado y la línea del pie del cuerpo seguían con la vieja.
+  it('el encabezado y el pie del cuerpo dicen Impacto Indígena News, no Voces Indígenas', async () => {
+    mockPrisma.newsletter.findUnique.mockResolvedValue({
+      ...baseNewsletter,
+      content: storyBlock({ issue: 'Territorio', title: 'Una nota', publisher: 'Medio', url: 'https://example.com/n', body: 'Texto.' }),
+    })
+    const html = await generateHtmlContent('nl-1')
+
+    expect(html).toMatch(/<img [^>]*logo-horizontal-blanco\.png[^>]*alt="Impacto Ind&iacute;gena News"/)
+    expect(html).toMatch(/Impacto Ind&iacute;gena News &bull; un programa de la Fundaci&oacute;n KM &bull; Chile/)
+    expect(html).not.toMatch(/Voces Ind(&iacute;|í)genas/)
+  })
+
   it('el archivo de la foto existe en el sitio: JPEG cuadrado y liviano', async () => {
     const { readFileSync, statSync } = await import('node:fs')
     const { fileURLToPath } = await import('node:url')

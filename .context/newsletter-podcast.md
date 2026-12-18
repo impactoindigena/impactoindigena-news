@@ -32,7 +32,7 @@ Generates markdown content in two phases:
 Converts the markdown content into a responsive HTML email and saves it to the newsletter record. The function both generates and persists the HTML (callers do not need to save separately).
 
 Template structure (as built by `generateHtmlContent` in `services/newsletter.ts`; rewritten from the code on 13-dic-2026):
-- **Header** — green brand bar with the white horizontal logo (`/images/logo-horizontal-blanco.png`, `alt` «Voces Indígenas») and the tagline «Noticias de impacto para pueblos indígenas»
+- **Header** — green brand bar with the white horizontal logo (`/images/logo-horizontal-blanco.png`, `alt` «Impacto Indígena News») and the tagline «Noticias de impacto para pueblos indígenas»
 - **Color strip** — 6 px, four equal blocks (amber / teal / red / indigo)
 - **Edition date** — uppercase. The newsletter title is **not** in the body, only in `<title>`
 - **Editor byline** — 40 px photo (`/images/editor-venancio.jpg`) and «Editor • date • N min de lectura»
@@ -41,9 +41,9 @@ Template structure (as built by `generateHtmlContent` in `services/newsletter.ts
 - **Stories** — issue headers with colored dot, then per story: linked title, publisher favicon + name, the links «artículo original ↗» and «análisis de relevancia», body text or blockquote
 - **Support** — «Gratuito. Independiente. Sin publicidad.» and «Un programa de la Fundación KM.», no link (Ko-fi is gone, director 2-3 oct-2026)
 - **AI disclosure** — «Curado y redactado con cuidado por IA» plus the notice that the AI can be wrong, with a `mailto:` to `contacto@fundacionkm.org`
-- **Footer** — green bar with links to the site, Twitter / X, Instagram and Feedback, and the line «Voces Indígenas • un programa de la Fundación KM • Chile • Cancelar suscripción». The unsubscribe link is Brevo's `{{unsubscribe}}` tag (Plunk's `{{plunk_id}}` is gone)
+- **Footer** — green bar with links to the site, Twitter / X, Instagram and Feedback, and the line «Impacto Indígena News • un programa de la Fundación KM • Chile • Cancelar suscripción». The unsubscribe link is Brevo's `{{unsubscribe}}` tag (Plunk's `{{plunk_id}}` is gone)
 
-**Brand in the body (verified 13-dic-2026):** the sender name is «Impacto Indígena News» (rebrand stage 3, 25-nov-2026) but the logo `alt` and the footer line still say «Voces Indígenas». The logo image itself is already the new mark (star plus «Impacto Indígena News», since `4f042d2`, 25-nov-2026; opened and checked 13-dic-2026), so only those two strings are stale. Not changed: it is the sent product.
+**Brand in the body (fixed 18-dic-2026):** the sender name became «Impacto Indígena News» on 25-nov-2026 (rebrand stage 3) and the logo image is the new mark (star plus «Impacto Indígena News», since `4f042d2`), but until 18-dic the logo `alt` and the footer line still said «Voces Indígenas». Both now say «Impacto Indígena News»; `newsletter.test.ts` pins the two places and fails on any «Voces Indígenas» left in the body. «Voces Indígenas» stays only as the name of the weekly column and the podcast. Editions already sent keep the old text: that is how they went out.
 
 ### Carousel images (`POST /api/admin/newsletters/:id/carousel`)
 

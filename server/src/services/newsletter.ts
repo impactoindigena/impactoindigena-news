@@ -711,7 +711,7 @@ export async function generateHtmlContent(newsletterId: string): Promise<string>
           <tr>
             <td style="background-color: #1B3A2D; padding: 28px 32px 20px; text-align: center;">
               <a href="https://impactoindigena.news" style="text-decoration: none;">
-                <img src="${config.siteUrl}/images/logo-horizontal-blanco.png" alt="Voces Ind&iacute;genas" width="220" style="display: inline-block; max-width: 220px; height: auto;" />
+                <img src="${config.siteUrl}/images/logo-horizontal-blanco.png" alt="Impacto Ind&iacute;gena News" width="220" style="display: inline-block; max-width: 220px; height: auto;" />
               </a>
               <p style="margin: 10px 0 0; font-size: 13px; color: #86efac; letter-spacing: 0.02em;">Noticias de impacto para pueblos ind&iacute;genas</p>
             </td>
@@ -776,7 +776,7 @@ ${flashSection}
                 <a href="https://impactoindigena.news/feedback" style="color: #6ee7b7; text-decoration: none;">Feedback</a>
               </p>
               <p style="margin: 0; font-size: 11px; color: #4ade80; opacity: 0.6;">
-                Voces Ind&iacute;genas &bull; un programa de la Fundaci&oacute;n KM &bull; Chile &bull; <a href="{{unsubscribe}}" style="color: #4ade80; text-decoration: underline;">Cancelar suscripci&oacute;n</a>
+                Impacto Ind&iacute;gena News &bull; un programa de la Fundaci&oacute;n KM &bull; Chile &bull; <a href="{{unsubscribe}}" style="color: #4ade80; text-decoration: underline;">Cancelar suscripci&oacute;n</a>
               </p>
             </td>
           </tr>
