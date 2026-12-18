@@ -174,12 +174,6 @@ export default function InstagramPage() {
         onUpdate={async (postId, caption) => {
           await adminApi.instagram.updateDraft(postId, caption)
         }}
-        onDelete={async (postId) => {
-          await adminApi.instagram.deletePost(postId)
-          setPanelOpen(false)
-          setSelectedDraft(null)
-          queryClient.invalidateQueries({ queryKey: ['instagramPosts'] })
-        }}
       />
 
       <PageHeader

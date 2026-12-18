@@ -63,7 +63,7 @@ Captions are LLM-generated via `buildInstagramCaptionPrompt()` (`server/src/prom
 1. Admin navigates to `/admin/instagram`
 2. Selects a published story and clicks "Generar borrador"
 3. `POST /api/admin/instagram/posts/generate` → `generateDraft()` returns the record in `generating` and builds the carousel and caption in the background; the panel polls until it is `draft` or `rejected`
-4. Admin reviews caption and slides in the draft panel (a rejected post shows the reason and cannot be published)
+4. Admin reviews caption and slides in the draft panel (a rejected post shows the reason and cannot be published). **No exit from the panel deletes the record**: the X, Escape and «Cerrar» only close it (until 18-dic-2026 «Cancel» deleted the draft, and a draft opened just to read it was lost). Deleting is «Eliminar» in the `/admin/instagram` list, which asks for confirmation. Closing does not veto the story: a leftover `draft` is not «resolved» for the auto-post (only `published` and `rejected` are), so if it picks that story it publishes this same draft; deleting it would have regenerated a new one instead
 5. Admin clicks "Publicar" → `POST /api/admin/instagram/posts/:id/publish`. `publishPost()` checks again: a carousel from the previous generator is refused, and an edited caption goes through `revisarElPie()` (`revisarCuerpoDelPie` + `revisarPie`) again
 
 ### Automated: Cron Job (`social_auto_post`)

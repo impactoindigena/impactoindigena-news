@@ -10,11 +10,13 @@ interface InstagramDraftPanelProps {
   draft: InstagramPost | null
   onPublish: (postId: string) => Promise<void>
   onUpdate: (postId: string, caption: string) => Promise<void>
-  onDelete: (postId: string) => Promise<void>
   publishing?: boolean
 }
 
-export function InstagramDraftPanel({ open, onClose, draft, onPublish, onUpdate, onDelete, publishing }: InstagramDraftPanelProps) {
+// Este panel no borra: ninguna de sus salidas toca el registro. El borrado vive en
+// «Eliminar» de /admin/instagram, con confirmación. Hasta el 18-dic-2026 el botón
+// «Cancel» llamaba a onDelete y se llevó un borrador que alguien solo abrió a leer.
+export function InstagramDraftPanel({ open, onClose, draft, onPublish, onUpdate, publishing }: InstagramDraftPanelProps) {
   const [editedCaption, setEditedCaption] = useState('')
   const [hasEdited, setHasEdited] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -37,14 +39,6 @@ export function InstagramDraftPanel({ open, onClose, draft, onPublish, onUpdate,
     } catch {
       setSaving(false)
     }
-  }
-
-  const handleCancel = async () => {
-    if (draft) {
-      try { await onDelete(draft.id) } catch {}
-    }
-    setHasEdited(false)
-    onClose()
   }
 
   const handleClose = () => {
@@ -96,7 +90,9 @@ export function InstagramDraftPanel({ open, onClose, draft, onPublish, onUpdate,
               <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 space-y-1">
                 <p className="text-sm font-medium text-red-800">No se publica: no pasó los candados</p>
                 {draft.error && <p className="text-xs text-red-700">{draft.error}</p>}
-                <p className="text-xs text-red-700">Cancelar lo borra; generarlo de nuevo pide otro texto al modelo.</p>
+                <p className="text-xs text-red-700">
+                  Cerrar no lo borra. Volver a pedir el carrusel de esta noticia lo reemplaza con otro texto del modelo; para quitarlo, «Eliminar» en Instagram.
+                </p>
               </div>
             )}
 
@@ -151,8 +147,8 @@ export function InstagramDraftPanel({ open, onClose, draft, onPublish, onUpdate,
             >
               {publishing ? 'Publishing...' : saving ? 'Saving...' : 'Post to Instagram'}
             </Button>
-            <Button variant="secondary" onClick={handleCancel} disabled={publishing || saving}>
-              Cancel
+            <Button variant="secondary" onClick={handleClose} disabled={publishing || saving}>
+              Cerrar
             </Button>
           </div>
         </div>
