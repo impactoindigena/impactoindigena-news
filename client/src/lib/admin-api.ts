@@ -979,7 +979,10 @@ export interface IntegrationHealth {
     crawledIn24h: number
     staleFeedsCount: number
     lastCrawledAt: string | null
+    /** Solo las 5 más recientes: la lista se corta para que el panel quepa. */
     recentErrors: IntegrationHealthFeedError[]
+    /** Cuántas fuentes tienen error de verdad. Opcional: un servidor anterior al campo no lo manda. */
+    recentErrorsTotal?: number
   }
   social: {
     bluesky: IntegrationHealthSocialChannel | null

@@ -19,15 +19,19 @@ router.get('/', async (_req, res) => {
     const h24ago = new Date(now.getTime() - 24 * 60 * 60 * 1000)
 
     // ── Feeds ──────────────────────────────────────────────────────────────
-    const [totalActiveFeeds, crawledIn24h, feedsWithRecentError] = await Promise.all([
+    // La lista se corta en 5 para que el panel quepa, pero el total sale de un
+    // conteo con EL MISMO filtro. El 18-dic el panel decía «5 errores recientes»
+    // y había 35 fuentes con error: el tope se leía como si fuera la cantidad.
+    const recentErrorWhere = {
+      active: true,
+      lastCrawlError: { not: null },
+      lastCrawlErrorAt: { gte: h24ago },
+    }
+    const [totalActiveFeeds, crawledIn24h, feedsWithRecentError, recentErrorsTotal] = await Promise.all([
       prisma.feed.count({ where: { active: true } }),
       prisma.feed.count({ where: { active: true, lastCrawledAt: { gte: h24ago } } }),
       prisma.feed.findMany({
-        where: {
-          active: true,
-          lastCrawlError: { not: null },
-          lastCrawlErrorAt: { gte: h24ago },
-        },
+        where: recentErrorWhere,
         select: {
           id: true,
           title: true,
@@ -37,6 +41,7 @@ router.get('/', async (_req, res) => {
         orderBy: { lastCrawlErrorAt: 'desc' },
         take: 5,
       }),
+      prisma.feed.count({ where: recentErrorWhere }),
     ])
 
     const mostRecentCrawl = await prisma.feed.findFirst({
@@ -98,6 +103,7 @@ router.get('/', async (_req, res) => {
         staleFeedsCount: totalActiveFeeds - crawledIn24h,
         lastCrawledAt: mostRecentCrawl?.lastCrawledAt ?? null,
         recentErrors: feedsWithRecentError,
+        recentErrorsTotal,
       },
       social: {
         bluesky: lastBluesky

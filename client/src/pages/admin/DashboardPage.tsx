@@ -127,6 +127,10 @@ function IntegrationHealthPanel({ data }: { data: IntegrationHealth }) {
 
   const feedsOk = feeds.staleFeedsCount === 0 && feeds.recentErrors.length === 0
   const feedsWarn = !feedsOk
+  // La lista trae como máximo 5; el total real viene aparte. Sin él (servidor
+  // anterior al campo) se cae a lo que hay, como antes.
+  const errorsTotal = feeds.recentErrorsTotal ?? feeds.recentErrors.length
+  const errorsShown = feeds.recentErrors.length
 
   const socialChannels = [
     { key: 'bluesky', label: 'Bluesky', data: social.bluesky },
@@ -164,7 +168,8 @@ function IntegrationHealthPanel({ data }: { data: IntegrationHealth }) {
         {feeds.recentErrors.length > 0 && (
           <details className="mt-2">
             <summary className="text-xs text-amber-700 cursor-pointer font-medium">
-              {feeds.recentErrors.length} error{feeds.recentErrors.length > 1 ? 'es' : ''} reciente{feeds.recentErrors.length > 1 ? 's' : ''}
+              {errorsTotal} error{errorsTotal > 1 ? 'es' : ''} reciente{errorsTotal > 1 ? 's' : ''}
+              {errorsTotal > errorsShown && ` (se muestran ${errorsShown}; el resto está en Fuentes)`}
             </summary>
             <ul className="mt-1 space-y-1">
               {feeds.recentErrors.map((f) => (
