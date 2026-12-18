@@ -46,7 +46,7 @@ The Instagram Graph API **requires publicly accessible image URLs** — R2 publi
 
 ### Rejected (`status = 'rejected'`)
 
-There is no editor to fix a warning, so any warning rejects the post: the carousel text (cita, identidad, pueblo, cifra), a slide whose text does not fit (espacio), a Google News URL or an original under `STORY_CAROUSEL_MIN_SOURCE_CHARS`, and the caption (cita, identidad, pueblo — hashtags included, «#PueblosIndígenas» reads as «Pueblos Indígenas»). The reason is saved in `error` and shown in the panel. Nothing is uploaded for a rejected post.
+There is no editor to fix a warning, so any warning rejects the post: the carousel text (cita, identidad, pueblo, cifra, and agencia: the cover does not open with the outlet as subject), a slide whose text does not fit (espacio), a Google News URL or an original under `STORY_CAROUSEL_MIN_SOURCE_CHARS`, and the caption (cita, identidad, pueblo — hashtags included, «#PueblosIndígenas» reads as «Pueblos Indígenas»). The reason is saved in `error` and shown in the panel. Nothing is uploaded for a rejected post.
 
 The auto-post job counts `rejected` as done for Instagram, so it does not pick the same story on every run. From the panel, generating again deletes the rejected record and asks the model for a new text.
 

@@ -117,6 +117,7 @@ salida.
 | `identidad` | «indígena» solo si el original lo dice o nombra a un pueblo | todas |
 | `pueblo` | Un pueblo nombrado en la lámina está nombrado en el original (grafías y plural normalizados) | todas |
 | `cifra` | Todo grupo de dígitos de la lámina está en el original. La fecha de publicación que recibe el prompt pasa si va **entera** («16 de noviembre de 2026» o «16 de noviembre»); un año suelto no | láminas informativas, no la lectura |
+| `agencia` | El titular y la bajada de la portada no abren con el medio, la Fundación ni «nosotros» de sujeto (`abreConElMedio`: «Impacto Indígena News», «Impacto Indígena» y «Voces Indígenas»). Hasta el 18-dic-2026 esta regla estaba solo en el prompt (`BLOQUE_LENGUAJE`) | solo la portada (lámina 0; en una historia, su única lámina); no el desarrollo ni la lectura |
 | `espacio` | El texto cabe en la lámina; nunca se recorta en silencio | todas (lo detecta el dibujo) |
 
 La píldora de la portada lleva el tema de Voces (`issue.name`), que asigna la IA del

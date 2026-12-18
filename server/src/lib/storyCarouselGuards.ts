@@ -28,6 +28,13 @@
  *    número que el medio no dio es un dato inventado con la firma del medio al
  *    pie. No se aplica a la lectura, que es opinión y puede citar una norma.
  *
+ * 4. Agencia (regla 1 de lenguaje de la casa): la portada no abre con el medio,
+ *    la Fundación ni «nosotros» de sujeto. Hasta el 18-dic-2026 esta regla
+ *    estaba solo en el prompt (`BLOQUE_LENGUAJE`) para el carrusel y las
+ *    historias de Instagram, mientras que la bajada de la nota y la editorial
+ *    ya la hacían cumplir en código. Vale para la lámina 0 (la portada, o la
+ *    única lámina de una historia), no para el desarrollo ni para la lectura.
+ *
  * El texto se compara normalizado (minúsculas, sin tildes, comillas y espacios
  * unificados), así que «Mapuche» encuentra «mapuches» y «Aimara» encuentra
  * «aymara». No es un detector de pueblos ni sirve para clasificar a nadie: solo
@@ -39,7 +46,7 @@ export interface CarouselSlideText {
   texto: string
 }
 
-export type AvisoTipo = 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio' | 'vacio'
+export type AvisoTipo = 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio' | 'vacio' | 'agencia'
 
 export interface CarouselAviso {
   /** Índice de la lámina en `laminas` (desde 0), o 'lectura'. */
@@ -273,6 +280,27 @@ function sinFechaDePublicacion(texto: string, fecha: string | null | undefined):
 }
 
 // ---------------------------------------------------------------------------
+// Agencia: el medio como sujeto
+// ---------------------------------------------------------------------------
+
+/**
+ * Abrir nombrándose a sí mismo, o en primera persona del plural con el medio detrás.
+ * El medio se llama Impacto Indígena News desde el 25-nov-2026 (los prompts ya lo
+ * prohíben con ese nombre); «Voces Indígenas» es la columna y el podcast, y sigue
+ * contando. «Impacto Indígena» a secas también: fue el nombre hasta el 23-ago.
+ *
+ * Vive acá, en el módulo base, y no en `storyBodyGuards.ts`, porque `revisarLamina`
+ * la necesita y `storyBodyGuards` ya importa de este archivo: la otra dirección
+ * sería una importación circular. `storyBodyGuards` la reexporta.
+ */
+const EL_MEDIO_DE_SUJETO =
+  /^\s*(en\s+)?(voces\s+indigenas|impacto\s+indigena(\s+news)?|la\s+fundacion|la\s+plataforma|(este|el|un)\s+medio|nosotros|cubrimos|publicamos|seleccionamos|elegimos|curamos|monitoreamos|informamos|contamos|nuestr[oa]s?)\b/
+
+export function abreConElMedio(texto: string): boolean {
+  return EL_MEDIO_DE_SUJETO.test(normalizar(texto))
+}
+
+// ---------------------------------------------------------------------------
 // Revisión de un carrusel completo
 // ---------------------------------------------------------------------------
 
@@ -284,6 +312,17 @@ function revisarLamina(
 ): CarouselAviso[] {
   const avisos: CarouselAviso[] = []
   const texto = `${lamina.titulo}\n${lamina.texto}`
+
+  // La portada (lámina 0; en una historia, la única lámina): el titular o la bajada
+  // no abren con el medio. El desarrollo y la lectura quedan fuera: la regla de
+  // `BLOQUE_LENGUAJE` habla del sujeto de la portada.
+  if (indice === 0 && (abreConElMedio(lamina.titulo) || abreConElMedio(lamina.texto))) {
+    avisos.push({
+      lamina: indice,
+      tipo: 'agencia',
+      mensaje: 'La portada abre con el medio de sujeto. El sujeto de la portada son las comunidades, las personas o los hechos de la noticia.',
+    })
+  }
 
   for (const cita of extraerCitas(texto)) {
     if (!citaEsTextual(cita, original)) {

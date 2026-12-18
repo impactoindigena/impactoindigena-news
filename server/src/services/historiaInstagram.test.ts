@@ -197,4 +197,16 @@ describe('armarHistoria', () => {
     const h = await armarHistoria(entrada({ aviso: { verticals: ['legal'], current: true, plural: false } }))
     expect(h.intentos).toBe(1)
   })
+
+  // Va al final a propósito: `elModeloDevuelve` encola respuestas con `mockResolvedValueOnce`
+  // y, si esta prueba fallara con la segunda sin consumir, la sobrante se le colaría a la
+  // prueba siguiente. Al final del bloque no hay una siguiente.
+  it('una historia que abre con el medio de sujeto rechaza el intento, y el segundo recibe el motivo', async () => {
+    elModeloDevuelve({ ...FIEL, texto: 'Impacto Indígena News cuenta que la Corporación Nacional Forestal revisará el plan durante noviembre.' }, FIEL)
+    const h = await armarHistoria(entrada())
+    expect(h.intentos).toBe(2)
+    const segundo = mockLLM.invoke.mock.calls[1][0][0].content as string
+    expect(segundo).toMatch(/CORRECCIONES[\s\S]*abre con el medio de sujeto/)
+    expect(h.lamina.texto).not.toMatch(/Impacto Indígena News/)
+  })
 })

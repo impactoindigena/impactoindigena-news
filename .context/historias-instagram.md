@@ -45,7 +45,7 @@ Desde `server/`. Sin `--boletin` toma la edición más reciente del archivo púb
 3. `armarHistoria` (`services/historiaInstagram.ts`): atribución (`atribucionDeDatos`,
    la misma regla del carrusel) → prompt (`prompts/historia-instagram.ts`) → modelo →
    limpieza (firma, etiquetas sobre personas) → **candados** (`revisarCarrusel`: cita,
-   identidad, pueblo, cifra) → dibujo (`renderHistoria`) → candado de espacio.
+   identidad, pueblo, cifra y, desde el 18-dic-2026, agencia: la lámina no abre con el medio) → dibujo (`renderHistoria`) → candado de espacio.
 4. Cualquier aviso rechaza el intento y **se reintenta hasta 3 veces con el motivo en el
    prompt** (`<CORRECCIONES>`). Si ninguno pasa, la nota **no sale** y el CSV dice por qué.
    Una instrucción al modelo es blanda: lo que decide es el código.

@@ -26,6 +26,7 @@
  */
 
 import {
+  abreConElMedio,
   citaEsTextual,
   cifrasSinRespaldo,
   extraerCitas,
@@ -99,18 +100,11 @@ export function palabras(texto: string): string[] {
   return normalizar(texto).replace(/[^a-z0-9ñ' ]+/g, ' ').split(' ').filter(Boolean)
 }
 
-/**
- * Abrir nombrándose a sí mismo, o en primera persona del plural con el medio detrás.
- * El medio se llama Impacto Indígena News desde el 25-nov-2026 (los prompts ya lo
- * prohíben con ese nombre); «Voces Indígenas» es la columna y el podcast, y sigue
- * contando. «Impacto Indígena» a secas también: fue el nombre hasta el 23-ago.
- */
-const EL_MEDIO_DE_SUJETO =
-  /^\s*(en\s+)?(voces\s+indigenas|impacto\s+indigena(\s+news)?|la\s+fundacion|la\s+plataforma|(este|el|un)\s+medio|nosotros|cubrimos|publicamos|seleccionamos|elegimos|curamos|monitoreamos|informamos|contamos|nuestr[oa]s?)\b/
-
-export function abreConElMedio(texto: string): boolean {
-  return EL_MEDIO_DE_SUJETO.test(normalizar(texto))
-}
+// `abreConElMedio` (abrir con el medio de sujeto) se definió acá hasta el 18-dic-2026
+// y vive ahora en `storyCarouselGuards.ts`, que también la usa para la portada del
+// carrusel. Se reexporta para que la bajada, la editorial y las pruebas la sigan
+// importando de este módulo.
+export { abreConElMedio }
 
 /**
  * La nota hablando del artículo en vez de contar la noticia. Medido en la

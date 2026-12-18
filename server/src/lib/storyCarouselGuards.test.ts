@@ -9,8 +9,10 @@ import {
   revisarCarrusel,
   revisarPie,
   revisarCuerpoDelPie,
+  abreConElMedio,
   MIN_PALABRAS_PIE,
 } from './storyCarouselGuards.js'
+import { abreConElMedio as abreConElMedioDesdeLaNota } from './storyBodyGuards.js'
 
 const ORIGINAL_ES = `La comunidad mapuche Txokin Pehuen presentó su plan de manejo del bosque nativo.
 "Este bosque es nuestra farmacia y nuestra escuela", dijo la lonko María Huenchullán durante la reunión.
@@ -215,6 +217,71 @@ describe('revisarCuerpoDelPie (el pie tiene que contar la noticia)', () => {
   it('un pie vacío avisa y no falla', () => {
     expect(revisarCuerpoDelPie('').map((a) => a.tipo)).toEqual(['vacio'])
     expect(revisarCuerpoDelPie('   \n\n  ')[0].mensaje).toContain('0 palabras')
+  })
+})
+
+// La regla 1 de lenguaje (la agencia es de los pueblos) estaba para el carrusel solo en el
+// prompt (`BLOQUE_LENGUAJE`: «Nunca Impacto Indígena News ni la Fundación»). El 18-dic-2026
+// se vio que `revisarCarrusel` no emitía ningún aviso de agencia, mientras que la bajada de
+// la nota y la editorial sí lo hacían en código.
+describe('revisarCarrusel · agencia en la portada', () => {
+  const desarrollo = { titulo: 'Qué viene', texto: 'La comunidad espera la respuesta.' }
+
+  it.each([
+    ['el titular con la marca nueva', { titulo: 'Impacto Indígena News revela el plan de la comunidad', texto: 'La comunidad Txokin Pehuen presentó su plan.' }],
+    ['la bajada con la marca nueva', { titulo: 'La comunidad presenta su plan', texto: 'En Impacto Indígena News vemos cómo la comunidad Txokin Pehuen presentó su plan.' }],
+    ['la bajada con la marca vieja', { titulo: 'La comunidad presenta su plan', texto: 'Voces Indígenas publica el plan de la comunidad Txokin Pehuen.' }],
+    ['la bajada con la Fundación', { titulo: 'La comunidad presenta su plan', texto: 'La Fundación KM cuenta que la comunidad Txokin Pehuen presentó su plan.' }],
+    ['la bajada con «nosotros»', { titulo: 'La comunidad presenta su plan', texto: 'Nosotros seguimos el plan que presentó la comunidad Txokin Pehuen.' }],
+  ])('avisa si %s abre con el medio de sujeto', (_caso, portada) => {
+    const avisos = revisarCarrusel([portada, desarrollo], null, ORIGINAL_ES)
+    expect(avisos.map((a) => [a.lamina, a.tipo])).toEqual([[0, 'agencia']])
+  })
+
+  it('con la lámina única de una historia de Instagram también avisa', () => {
+    const avisos = revisarCarrusel(
+      [{ titulo: 'La comunidad presenta su plan', texto: 'Impacto Indígena News informa que la comunidad Txokin Pehuen presentó su plan.' }],
+      null,
+      ORIGINAL_ES,
+    )
+    expect(avisos.map((a) => [a.lamina, a.tipo])).toEqual([[0, 'agencia']])
+  })
+
+  it('un solo aviso aunque el titular y la bajada abran los dos con el medio', () => {
+    const avisos = revisarCarrusel(
+      [{ titulo: 'Impacto Indígena News sigue el plan', texto: 'Impacto Indígena News cuenta lo que presentó la comunidad Txokin Pehuen.' }, desarrollo],
+      null,
+      ORIGINAL_ES,
+    )
+    expect(avisos.filter((a) => a.tipo === 'agencia')).toHaveLength(1)
+  })
+
+  it('con las comunidades, las personas o los hechos de sujeto no avisa, aunque la frase diga «impacto»', () => {
+    const portadas = [
+      { titulo: 'La comunidad Txokin Pehuen presentó su plan', texto: 'Presentó su plan de manejo del bosque nativo en la reunión.' },
+      { titulo: 'El impacto del plan divide a la comunidad', texto: 'Impacto en el bosque nativo y en las familias aymaras de Colchane.' },
+    ]
+    for (const portada of portadas) {
+      expect(revisarCarrusel([portada, desarrollo], null, ORIGINAL_ES).filter((a) => a.tipo === 'agencia')).toEqual([])
+    }
+  })
+
+  // La regla de `BLOQUE_LENGUAJE` habla del sujeto de la PORTADA. El desarrollo y la
+  // lectura (opinión de Venancio, en primera persona) quedan fuera a propósito.
+  it('solo mira la portada: el desarrollo y la lectura no avisan', () => {
+    const avisos = revisarCarrusel(
+      [
+        { titulo: 'La comunidad presenta su plan', texto: 'La comunidad Txokin Pehuen presentó su plan.' },
+        { titulo: 'Qué sigue', texto: 'Impacto Indígena News seguirá el caso.' },
+      ],
+      { titulo: 'A mi juicio', texto: 'Nuestra mirada es que el plan importa.' },
+      ORIGINAL_ES,
+    )
+    expect(avisos.filter((a) => a.tipo === 'agencia')).toEqual([])
+  })
+
+  it('el detector de la portada es el mismo que usan la bajada de la nota y la editorial', () => {
+    expect(abreConElMedioDesdeLaNota).toBe(abreConElMedio)
   })
 })
 

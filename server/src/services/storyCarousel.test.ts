@@ -114,6 +114,19 @@ describe('buildStoryCarouselForSocial (Instagram y LinkedIn, sin editor)', () =>
     expect(error.avisos.map((a: { tipo: string }) => a.tipo)).toEqual(['cifra'])
   })
 
+  // Regla 1 (la agencia es de los pueblos): el prompt ya lo pedía y no había candado en código.
+  it('rechaza el carrusel cuya portada abre con el medio de sujeto', async () => {
+    elModeloDevuelve([
+      { titulo: 'Impacto Indígena News sigue el plan para el bosque nativo', texto: 'En Curarrehue, la comunidad llevó su plan de manejo a la Corporación Nacional Forestal.' },
+      ...FIEL.slice(1),
+    ])
+
+    const error = await buildStoryCarouselForSocial('story-1').catch((e) => e)
+
+    expect(error).toBeInstanceOf(StoryCarouselError)
+    expect(error.avisos.map((a: { tipo: string }) => [a.lamina, a.tipo])).toEqual([[0, 'agencia']])
+  })
+
   it('rechaza el carrusel que dice «indígena» sobre una nota que no lo dice', async () => {
     mockPrisma.story.findUnique.mockResolvedValue({
       ...noticia(),
