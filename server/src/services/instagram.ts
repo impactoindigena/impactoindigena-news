@@ -3,7 +3,7 @@ import { HumanMessage } from '@langchain/core/messages'
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
 import { createCarouselPost, createSingleImagePost, getPostMetrics, isInstagramConfigured, InstagramAuthError, InstagramMediaUnavailableError } from '../lib/instagram.js'
-import { revisarPie } from '../lib/storyCarouselGuards.js'
+import { revisarPie, revisarCuerpoDelPie, type CarouselAviso } from '../lib/storyCarouselGuards.js'
 import {
   buildStoryCarouselForSocial, subirCarrusel, armadoDesdeElOriginal, carruselConAviso, avisosEnTexto,
   StoryCarouselError, type SocialCarousel,
@@ -111,6 +111,15 @@ export async function generateDraft(storyId: string, opciones: GenerateDraftOpti
   })) ?? post
 }
 
+/**
+ * Todos los candados del pie: que cuente la noticia (`revisarCuerpoDelPie`) y que
+ * sea fiel al original (`revisarPie`). Los dos puntos de salida pasan por acá:
+ * al generar, y otra vez al publicar, que es el único punto por donde sale.
+ */
+function revisarElPie(cuerpo: string, original: string): CarouselAviso[] {
+  return [...revisarCuerpoDelPie(cuerpo), ...revisarPie(cuerpo, original)]
+}
+
 /** El post no se publica: queda `rejected` con el motivo, para verlo en el panel. */
 async function rechazar(postId: string, storyId: string, motivo: string): Promise<void> {
   await prisma.instagramPost.update({ where: { id: postId }, data: { status: 'rejected', error: motivo } })
@@ -199,7 +208,7 @@ async function runGeneration(postId: string, story: any): Promise<void> {
   // Candado de personas antes de los candados del pie. Ver lib/personasSensibles.ts.
   const candado = limpiarPost(captionResult.caption)
   if (candado.resumen.hubo) log.warn({ storyId, red: 'instagram', campos: candado.resumen.campos }, 'candado de personas: post editado antes de guardar')
-  const avisosDelPie = revisarPie(candado.texto, carrusel.original)
+  const avisosDelPie = revisarElPie(candado.texto, carrusel.original)
   if (avisosDelPie.length > 0) {
     return rechazar(postId, storyId, `Pie: ${avisosEnTexto(avisosDelPie)}`)
   }
@@ -302,7 +311,7 @@ export async function publishPost(postId: string) {
   if (!armadoDesdeElOriginal(slideUrls)) {
     throw new Error('Este borrador se armó con el carrusel anterior, desde el resumen de IA. Bórralo y genera uno nuevo desde el artículo original.')
   }
-  const avisosDelPie = revisarPie(cuerpoDelPie(post.caption), post.story.sourceContent ?? '')
+  const avisosDelPie = revisarElPie(cuerpoDelPie(post.caption), post.story.sourceContent ?? '')
   if (avisosDelPie.length > 0) {
     throw new Error(`El pie no pasó los candados: ${avisosEnTexto(avisosDelPie)}`)
   }

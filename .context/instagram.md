@@ -54,7 +54,7 @@ The auto-post job counts `rejected` as done for Instagram, so it does not pick t
 
 Captions are LLM-generated via `buildInstagramCaptionPrompt()` (`server/src/prompts/instagram.ts`) using the **medium** model tier, in Venancio Coñuepán Mesías's first-person voice (decision of 12-apr-2026). Since 25-oct-2026 the prompt receives the **original article** (`sourceTitle`, `sourceContent` capped at `STORY_CAROUSEL_MAX_SOURCE_CHARS`, the outlet, `issueName`, `sourceCountry`) — never `summary`, `relevanceSummary`, `relevanceReasons` or `marketingBlurb`.
 
-`revisarPie()` checks the caption with the same guards as the director's reading (no `cifra` guard: the caption may name a law). Then `pieConAtribucion()` appends «Reporteó: <medio>» and the story URL; if the total would not fit in **2,200 characters** together with the AI line added at publish time, the model's text is shortened, never the attribution or the link.
+`revisarPie()` checks the caption with the same guards as the director's reading (no `cifra` guard: the caption may name a law). `revisarCuerpoDelPie()` checks that the caption says something: at least **40 words** of text, hashtags and links not counted (the 25 captions published to date run 123–211 words, so the floor only catches what doesn't tell the story). It exists since 18-dec-2026, when the model answered as in a chat — one sentence about «the text I shared above» — and nothing flagged it: `revisarPie` looks at what the caption *says*, not that it says anything, and the auto-post generates and publishes in the same run with no human reading. Both go through `revisarElPie()` in `services/instagram.ts`, at generation (a short caption → `rejected`, the auto-post moves to the next candidate) and again at publish. Then `pieConAtribucion()` appends «Reporteó: <medio>» and the story URL; if the total would not fit in **2,200 characters** together with the AI line added at publish time, the model's text is shortened, never the attribution or the link.
 
 ## Flows
 
@@ -64,7 +64,7 @@ Captions are LLM-generated via `buildInstagramCaptionPrompt()` (`server/src/prom
 2. Selects a published story and clicks "Generar borrador"
 3. `POST /api/admin/instagram/posts/generate` → `generateDraft()` returns the record in `generating` and builds the carousel and caption in the background; the panel polls until it is `draft` or `rejected`
 4. Admin reviews caption and slides in the draft panel (a rejected post shows the reason and cannot be published)
-5. Admin clicks "Publicar" → `POST /api/admin/instagram/posts/:id/publish`. `publishPost()` checks again: a carousel from the previous generator is refused, and an edited caption goes through `revisarPie()` again
+5. Admin clicks "Publicar" → `POST /api/admin/instagram/posts/:id/publish`. `publishPost()` checks again: a carousel from the previous generator is refused, and an edited caption goes through `revisarElPie()` (`revisarCuerpoDelPie` + `revisarPie`) again
 
 ### Automated: Cron Job (`social_auto_post`)
 
@@ -209,7 +209,7 @@ This happened once, in July 2026: the token expired on 18-Jul and posting stayed
 | `server/src/jobs/socialAutoPost.ts` | Unified auto-post job (all social channels) |
 | `server/src/jobs/instagramUpdateMetrics.ts` | Metrics polling cron job |
 | `server/src/services/storyCarousel.ts` | `buildStoryCarouselForSocial`, `subirCarrusel`, `armadoDesdeElOriginal` |
-| `server/src/lib/storyCarouselGuards.ts` | The guards, including `revisarPie` for the caption |
+| `server/src/lib/storyCarouselGuards.ts` | The guards, including `revisarPie` and `revisarCuerpoDelPie` for the caption |
 | `server/src/lib/storyCarouselRender.ts` | The slides |
 | `server/src/lib/carouselGen.ts` | Shared canvas: font, palette, logo, background, footer, export |
 | `server/src/prompts/instagram.ts` | Caption prompt builder (from the original article) |

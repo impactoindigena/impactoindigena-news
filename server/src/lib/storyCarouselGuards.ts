@@ -39,7 +39,7 @@ export interface CarouselSlideText {
   texto: string
 }
 
-export type AvisoTipo = 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio'
+export type AvisoTipo = 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio' | 'vacio'
 
 export interface CarouselAviso {
   /** Índice de la lámina en `laminas` (desde 0), o 'lectura'. */
@@ -349,6 +349,36 @@ export function revisarCarrusel(
  */
 export function revisarPie(texto: string, original: string): CarouselAviso[] {
   return revisarLamina({ titulo: '', texto: hashtagsEnPalabras(texto) }, 'lectura', original)
+}
+
+/**
+ * Las palabras de texto que, como mínimo, tiene que traer un pie. El prompt pide
+ * hasta 200 y los pies publicados andan sobre las cien: 40 es un piso que solo
+ * ataja lo que no cuenta la noticia, no una regla de estilo.
+ *
+ * POR QUÉ EXISTE (18-dic-2026). El modelo devolvió un pie de una sola frase,
+ * «Pero hay un detalle importante en el texto que compartí arriba.», contestando
+ * como en una conversación en vez de escribir el pie. Pasó `revisarPie` porque
+ * esos candados miran lo que el pie DICE (citas, identidad, pueblos), no que diga
+ * algo, y el `Social Auto-Post` genera y publica en la misma corrida, sin que
+ * nadie lo lea. Un pie sin contenido salía a Instagram con la firma del medio.
+ */
+export const MIN_PALABRAS_PIE = 40
+
+/**
+ * El pie tiene que contar la noticia. Cuenta las palabras de texto, sin hashtags
+ * ni enlaces. Va aparte de `revisarPie` porque aquel revisa fidelidad contra el
+ * original y este revisa que haya algo que revisar.
+ */
+export function revisarCuerpoDelPie(texto: string): CarouselAviso[] {
+  const prosa = texto.replace(/https?:\/\/\S+/g, ' ').replace(/#[\p{L}\p{N}_]+/gu, ' ')
+  const palabras = prosa.match(/[\p{L}\p{N}]+/gu)?.length ?? 0
+  if (palabras >= MIN_PALABRAS_PIE) return []
+  return [{
+    lamina: 'lectura',
+    tipo: 'vacio',
+    mensaje: `El pie tiene ${palabras} palabras de texto y hacen falta al menos ${MIN_PALABRAS_PIE}: un pie que no cuenta la noticia no se publica.`,
+  }]
 }
 
 /** «#PueblosIndígenas» → «Pueblos Indígenas», para que el candado lo lea. */

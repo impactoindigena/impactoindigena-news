@@ -233,6 +233,11 @@ describe('updateMetrics (writes)', () => {
 // ---------------------------------------------------------------------------
 
 const ORIGINAL = 'El Lof Juan Currin, comunidad mapuche de Temuco, enfrenta una orden de desalojo. Radio Kurruf reporteó la declaración del lonkopalife.'
+// Un pie de verdad: pasa de las 40 palabras que exige `revisarCuerpoDelPie` y es fiel
+// al ORIGINAL (no nombra a otro pueblo, no cita, no atribuye identidad). Las pruebas
+// de abajo usaban frases sueltas («El Lof Juan Currin resiste.»), y con el candado de
+// pie sin contenido (18-dic-2026) ese candado tapaba al que cada prueba quería ver.
+const CUERPO_FIEL = 'El Lof Juan Currin, comunidad mapuche de Temuco, enfrenta una orden de desalojo y la comunidad lo denuncia. A mi juicio, lo que está en juego es quién decide sobre un territorio habitado, y no solo un trámite administrativo. Radio Kurruf reporteó la declaración del lonkopalife, que pide ser escuchado antes de que se ejecute la medida.'
 const LAMINAS_NUEVAS = [
   'https://pub.r2.test/social/s1-original-01-1.jpg',
   'https://pub.r2.test/social/s1-original-02-1.jpg',
@@ -278,7 +283,7 @@ describe('generateDraft desde el artículo original', () => {
     mockPrisma.instagramPost.findUnique.mockResolvedValue({ id: 'p1', status: 'draft' })
     mockCarrusel.buildStoryCarouselForSocial.mockResolvedValue(carrusel())
     mockCarrusel.subirCarrusel.mockResolvedValue(LAMINAS_NUEVAS)
-    mockLLM.invoke.mockResolvedValue({ caption: 'El Lof Juan Currin resiste en Temuco.\n\n#PueblosIndígenas #Mapuche' })
+    mockLLM.invoke.mockResolvedValue({ caption: `${CUERPO_FIEL}\n\n#PueblosIndígenas #Mapuche` })
   })
 
   it('arma el pie desde el original, nombra al medio y sube las láminas', async () => {
@@ -331,13 +336,28 @@ describe('generateDraft desde el artículo original', () => {
   })
 
   it('si el pie atribuye un pueblo que el original no nombra, queda rechazado', async () => {
-    mockLLM.invoke.mockResolvedValue({ caption: 'El Lof Juan Currin resiste.\n\n#PueblosIndígenas #Aymara' })
+    mockLLM.invoke.mockResolvedValue({ caption: `${CUERPO_FIEL}\n\n#PueblosIndígenas #Aymara` })
 
     await generateDraft('s1', { esperar: true })
 
     const fin = estadoFinal()
     expect(fin.status).toBe('rejected')
     expect(fin.error).toMatch(/^Pie: .*aymara/)
+    expect(mockCarrusel.subirCarrusel).not.toHaveBeenCalled()
+  })
+
+  // 18-dic-2026. El modelo contestó como en una conversación en vez de escribir el
+  // pie: una frase sobre «el texto que compartí arriba». Pasaba los candados de
+  // fidelidad (no dice nada que revisar) y el auto-post, que genera y publica en la
+  // misma corrida, lo habría subido con la firma del medio.
+  it('un pie sin contenido (el del 18-dic) queda rechazado y no sube las láminas', async () => {
+    mockLLM.invoke.mockResolvedValue({ caption: 'Pero hay un detalle importante en el texto que compartí arriba.' })
+
+    await generateDraft('s1', { esperar: true })
+
+    const fin = estadoFinal()
+    expect(fin.status).toBe('rejected')
+    expect(fin.error).toMatch(/^Pie: El pie tiene \d+ palabras de texto/)
     expect(mockCarrusel.subirCarrusel).not.toHaveBeenCalled()
   })
 
@@ -384,7 +404,7 @@ describe('publishPost, el único punto de salida', () => {
   function post(extra: Record<string, unknown> = {}) {
     return {
       id: 'p1', status: 'draft', slideUrls: LAMINAS_NUEVAS, imageUrl: LAMINAS_NUEVAS[0],
-      caption: 'El Lof Juan Currin resiste.\n\nReporteó: Radio Kurruf\nhttps://impactoindigena.news/stories/familias-indigenas-x',
+      caption: `${CUERPO_FIEL}\n\nReporteó: Radio Kurruf\nhttps://impactoindigena.news/stories/familias-indigenas-x`,
       story: noticia(),
       ...extra,
     }
@@ -405,8 +425,18 @@ describe('publishPost, el único punto de salida', () => {
     expect(mockPrisma.instagramPost.update).not.toHaveBeenCalled()
   })
 
+  it('no publica un pie sin contenido, aunque el borrador exista (18-dic)', async () => {
+    mockPrisma.instagramPost.findUnique.mockResolvedValue(post({
+      caption: 'Pero hay un detalle importante en el texto que compartí arriba.\n\nReporteó: Radio Kurruf\nhttps://impactoindigena.news/stories/x',
+    }))
+
+    await expect(publishPost('p1')).rejects.toThrow(/El pie no pasó los candados: El pie tiene \d+ palabras/)
+    expect(mockPrisma.instagramPost.update).not.toHaveBeenCalled()
+    expect(mockLib.createCarouselPost).not.toHaveBeenCalled()
+  })
+
   it('revisa otra vez el pie editado en el panel', async () => {
-    mockPrisma.instagramPost.findUnique.mockResolvedValue(post({ caption: 'Las familias aymaras resisten.' }))
+    mockPrisma.instagramPost.findUnique.mockResolvedValue(post({ caption: `${CUERPO_FIEL} Las familias aymaras resisten.` }))
 
     await expect(publishPost('p1')).rejects.toThrow(/El pie no pasó los candados/)
     expect(mockPrisma.instagramPost.update).not.toHaveBeenCalled()
@@ -456,7 +486,7 @@ describe('aviso de independencia (regla 2)', async () => {
     mockPrisma.instagramPost.create.mockResolvedValue({ id: 'p1', status: 'generating' })
     mockPrisma.instagramPost.update.mockResolvedValue({})
     mockCarrusel.subirCarrusel.mockResolvedValue(LAMINAS_NUEVAS)
-    mockLLM.invoke.mockResolvedValue({ caption: 'El Lof Juan Currin resiste en Temuco.' })
+    mockLLM.invoke.mockResolvedValue({ caption: CUERPO_FIEL })
     mockLib.createCarouselPost.mockResolvedValue({ id: 'ig-1', permalink: 'https://instagram.com/p/x' })
   })
 
@@ -467,7 +497,7 @@ describe('aviso de independencia (regla 2)', async () => {
     await generateDraft('s1', { esperar: true })
 
     expect(mockCarrusel.subirCarrusel).toHaveBeenCalledWith('s1', expect.any(Array), true)
-    expect(estadoFinal().caption).toBe(`El Lof Juan Currin resiste en Temuco.\n\nReporteó: Radio Kurruf\n${URL}\n\n${AVISO}`)
+    expect(estadoFinal().caption).toBe(`${CUERPO_FIEL}\n\nReporteó: Radio Kurruf\n${URL}\n\n${AVISO}`)
   })
 
   it('sin aviso: el pie termina en el enlace y las láminas no se marcan', async () => {
@@ -480,7 +510,7 @@ describe('aviso de independencia (regla 2)', async () => {
     expect(estadoFinal().caption.endsWith(URL)).toBe(true)
   })
 
-  function borrador(slideUrls: string[], caption = `El Lof Juan Currin resiste.\n\nReporteó: Radio Kurruf\n${URL}`) {
+  function borrador(slideUrls: string[], caption = `${CUERPO_FIEL}\n\nReporteó: Radio Kurruf\n${URL}`) {
     return { id: 'p1', status: 'draft', slideUrls, imageUrl: slideUrls[0], caption, story: noticia() }
   }
 
@@ -492,7 +522,7 @@ describe('aviso de independencia (regla 2)', async () => {
 
     await vi.waitFor(() => expect(mockLib.createCarouselPost).toHaveBeenCalled())
     expect(mockLib.createCarouselPost.mock.calls[0][1]).toBe(
-      `El Lof Juan Currin resiste.\n\nReporteó: Radio Kurruf\n${URL}\n\n${AVISO}\n\n${AI_LABEL}`,
+      `${CUERPO_FIEL}\n\nReporteó: Radio Kurruf\n${URL}\n\n${AVISO}\n\n${AI_LABEL}`,
     )
   })
 
@@ -502,7 +532,7 @@ describe('aviso de independencia (regla 2)', async () => {
     await publishPost('p1')
 
     await vi.waitFor(() => expect(mockLib.createCarouselPost).toHaveBeenCalled())
-    expect(mockLib.createCarouselPost.mock.calls[0][1]).toBe(`El Lof Juan Currin resiste.\n\nReporteó: Radio Kurruf\n${URL}\n\n${AI_LABEL}`)
+    expect(mockLib.createCarouselPost.mock.calls[0][1]).toBe(`${CUERPO_FIEL}\n\nReporteó: Radio Kurruf\n${URL}\n\n${AI_LABEL}`)
   })
 
   it('no publica si el cierre de las láminas no lleva el aviso que hoy corresponde', async () => {

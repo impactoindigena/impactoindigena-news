@@ -8,6 +8,8 @@ import {
   temaRespaldado,
   revisarCarrusel,
   revisarPie,
+  revisarCuerpoDelPie,
+  MIN_PALABRAS_PIE,
 } from './storyCarouselGuards.js'
 
 const ORIGINAL_ES = `La comunidad mapuche Txokin Pehuen presentó su plan de manejo del bosque nativo.
@@ -180,6 +182,39 @@ describe('revisarPie (el pie de Instagram, en la voz de Venancio)', () => {
   it('una cita que no está tal cual en el original avisa', () => {
     const avisos = revisarPie('La lonko dijo: «El bosque es todo para nosotros».', ORIGINAL_ES)
     expect(avisos.map((a) => a.tipo)).toEqual(['cita'])
+  })
+})
+
+describe('revisarCuerpoDelPie (el pie tiene que contar la noticia)', () => {
+  const palabras = (n: number) => Array.from({ length: n }, () => 'palabra').join(' ')
+
+  // 18-dic-2026: el modelo contestó como en una conversación y el pie quedó en una
+  // frase. `revisarPie` no lo atajaba porque no dice nada que contradiga al original.
+  it('avisa con el pie real del 18-dic: una frase sobre «el texto que compartí arriba»', () => {
+    const avisos = revisarCuerpoDelPie('Pero hay un detalle importante en el texto que compartí arriba.')
+    expect(avisos).toHaveLength(1)
+    expect(avisos[0].tipo).toBe('vacio')
+    expect(avisos[0].mensaje).toContain('11 palabras')
+  })
+
+  it('un pie con cuerpo pasa', () => {
+    const pie = `${palabras(60)}\n\n#PueblosIndígenas #Mapuche`
+    expect(revisarCuerpoDelPie(pie)).toEqual([])
+  })
+
+  it('el piso es exacto: el mínimo pasa y una palabra menos avisa', () => {
+    expect(revisarCuerpoDelPie(palabras(MIN_PALABRAS_PIE))).toEqual([])
+    expect(revisarCuerpoDelPie(palabras(MIN_PALABRAS_PIE - 1)).map((a) => a.tipo)).toEqual(['vacio'])
+  })
+
+  it('los hashtags y los enlaces no cuentan como texto', () => {
+    const relleno = '#Uno #Dos #Tres #Cuatro #Cinco #Seis #Siete #Ocho https://impactoindigena.news/stories/una-ficha-muy-larga-con-muchas-palabras-en-la-direccion'
+    expect(revisarCuerpoDelPie(`${palabras(10)}\n\n${relleno.repeat(6)}`).map((a) => a.tipo)).toEqual(['vacio'])
+  })
+
+  it('un pie vacío avisa y no falla', () => {
+    expect(revisarCuerpoDelPie('').map((a) => a.tipo)).toEqual(['vacio'])
+    expect(revisarCuerpoDelPie('   \n\n  ')[0].mensaje).toContain('0 palabras')
   })
 })
 

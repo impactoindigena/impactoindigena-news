@@ -320,7 +320,10 @@ rule InstagramAssetsReady {
 -- Director's decision, 2026-10-25: there is no editor to fix a
 -- warning, so any guard warning on the carousel (cita, identidad,
 -- pueblo, cifra, espacio) or on the caption (cita, identidad, pueblo,
--- hashtags included) rejects the post. Nothing is uploaded.
+-- hashtags included; and vacio: fewer than 40 words of text, hashtags
+-- and links not counted, added 2026-12-18 after the model returned a
+-- one-sentence caption that no fidelity guard could object to) rejects
+-- the post. Nothing is uploaded.
 rule InstagramAssetsRejected {
     when: BuildInstagramAssets(post) completes with guard_warnings
     ensures: post.status = rejected
