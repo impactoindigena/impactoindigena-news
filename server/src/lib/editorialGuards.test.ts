@@ -17,6 +17,12 @@ describe('revisarEditorial', () => {
     expect(avisosQueBloquean(avisos)).toHaveLength(1)
   })
 
+  it('la primera frase con Impacto Indígena News de sujeto bloquea', () => {
+    const avisos = revisarEditorial('En Impacto Indígena News vemos con preocupación la ley. Las comunidades resisten.', { notes: notas })
+    expect(avisos.map((a) => a.tipo)).toContain('agencia')
+    expect(avisosQueBloquean(avisos)).toHaveLength(1)
+  })
+
   it('«conflicto mapuche» bloquea', () => {
     const avisos = revisarEditorial('Las comunidades viven el conflicto mapuche desde hace décadas.', {})
     expect(avisos.map((a) => a.tipo)).toEqual(['conflicto'])

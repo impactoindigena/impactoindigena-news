@@ -99,9 +99,14 @@ export function palabras(texto: string): string[] {
   return normalizar(texto).replace(/[^a-z0-9ñ' ]+/g, ' ').split(' ').filter(Boolean)
 }
 
-/** Abrir nombrándose a sí mismo, o en primera persona del plural con el medio detrás. */
+/**
+ * Abrir nombrándose a sí mismo, o en primera persona del plural con el medio detrás.
+ * El medio se llama Impacto Indígena News desde el 25-nov-2026 (los prompts ya lo
+ * prohíben con ese nombre); «Voces Indígenas» es la columna y el podcast, y sigue
+ * contando. «Impacto Indígena» a secas también: fue el nombre hasta el 23-ago.
+ */
 const EL_MEDIO_DE_SUJETO =
-  /^\s*(en\s+)?(voces\s+indigenas|la\s+fundacion|la\s+plataforma|(este|el|un)\s+medio|nosotros|cubrimos|publicamos|seleccionamos|elegimos|curamos|monitoreamos|informamos|contamos|nuestr[oa]s?)\b/
+  /^\s*(en\s+)?(voces\s+indigenas|impacto\s+indigena(\s+news)?|la\s+fundacion|la\s+plataforma|(este|el|un)\s+medio|nosotros|cubrimos|publicamos|seleccionamos|elegimos|curamos|monitoreamos|informamos|contamos|nuestr[oa]s?)\b/
 
 export function abreConElMedio(texto: string): boolean {
   return EL_MEDIO_DE_SUJETO.test(normalizar(texto))

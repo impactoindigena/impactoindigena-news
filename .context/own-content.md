@@ -42,7 +42,7 @@ editor) y al publicar (los bloqueantes frenan).
 
 | Tipo | Regla | Bloquea |
 |---|---|---|
-| `agencia` | La primera frase no abre con el medio, la Fundación ni «nosotros» (`abreConElMedio` de `storyBodyGuards.ts`) | sí |
+| `agencia` | La primera frase no abre con el medio, la Fundación ni «nosotros» (`abreConElMedio` de `storyBodyGuards.ts`, el mismo de la bajada). El medio se reconoce por «Impacto Indígena News», «Impacto Indígena» y «Voces Indígenas»; hasta el 18-dic-2026 solo por la última, aunque los prompts ya prohibían el nombre nuevo | sí |
 | `conflicto` | Nunca «conflicto mapuche» | sí |
 | `ia` | El texto no habla de la IA ni de cómo se escribió: el método se declara aparte | sí |
 | `firma` | El nombre del autor no va dentro del texto: va en `authorName` | sí |

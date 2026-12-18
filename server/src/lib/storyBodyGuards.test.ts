@@ -63,6 +63,13 @@ describe('revisarCuerpo', () => {
     expect(avisos.map((a) => a.tipo)).toContain('agencia')
   })
 
+  // El medio volvió a llamarse Impacto Indígena News el 25-nov-2026 y los prompts ya lo
+  // prohíben con ese nombre; el candado de código solo conocía «Voces Indígenas».
+  it('la bajada con Impacto Indígena News de sujeto es bloqueante', () => {
+    const avisos = revisarCuerpo(cuerpo({ bajada: 'Impacto Indígena News sigue la ley de desalojos aprobada por Diputados.' }), ORIGINAL, 2026)
+    expect(avisos.map((a) => a.tipo)).toContain('agencia')
+  })
+
   it('el largo solo avisa, no bloquea', () => {
     const largos = revisarCuerpo(cuerpo({ bajada: 'Corta.' }), ORIGINAL, 2026)
     expect(largos.filter((a) => a.campo === 'bajada').map((a) => a.tipo)).toEqual(['largo'])
@@ -104,8 +111,23 @@ describe('agencia y meta', () => {
   it.each(['Voces Indígenas publica…', 'En Voces Indígenas vemos…', 'Nosotros creemos…', 'Cubrimos la ley…'])('%s abre con el medio', (t) => {
     expect(abreConElMedio(t)).toBe(true)
   })
+  it.each([
+    'Impacto Indígena News publica…',
+    'En Impacto Indígena News vemos…',
+    'IMPACTO INDÍGENA NEWS informa…',
+    'Impacto Indígena publica…',
+  ])('%s (el nombre del medio) abre con el medio', (t) => {
+    expect(abreConElMedio(t)).toBe(true)
+  })
   it('los pueblos de sujeto no abren con el medio', () => {
     expect(abreConElMedio('Las comunidades mapuche enfrentan…')).toBe(false)
+  })
+  it.each([
+    'El impacto de la ley en las comunidades mapuche…',
+    'Impacto en las comunidades indígenas por el desalojo…',
+    'Las comunidades indígenas denuncian el impacto de la minera…',
+  ])('«impacto» o «indígena» sueltos no son el nombre del medio: %s', (t) => {
+    expect(abreConElMedio(t)).toBe(false)
   })
   it.each(['El artículo muestra', 'Según el artículo,', 'Este artículo indica'])('%s habla del artículo', (t) => {
     expect(hablaDelArticulo(t)).toBe(true)
