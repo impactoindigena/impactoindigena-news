@@ -550,7 +550,7 @@ export interface StoryCarouselSlide {
 export interface StoryCarouselAviso {
   /** Índice en `laminas` (desde 0), o 'lectura'. */
   lamina: number | 'lectura'
-  tipo: 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio'
+  tipo: 'cita' | 'cifra' | 'identidad' | 'pueblo' | 'espacio' | 'agencia'
   mensaje: string
 }
 
