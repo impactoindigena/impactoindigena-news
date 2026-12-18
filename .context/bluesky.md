@@ -41,7 +41,7 @@ Bluesky does **not** auto-fetch og: metadata from URLs. The link card (title, de
 2. Clicks "Post to Bluesky" in the bulk actions bar
 3. `POST /api/admin/bluesky/posts/generate` calls LLM to generate draft text
 4. `BlueskyDraftPanel` side panel opens with editable text, grapheme counter, and link preview
-5. Admin can edit the text, then clicks "Post to Bluesky" to publish
+5. Admin can edit the text, then clicks "Post to Bluesky" to publish. The panel's second button is **«Descartar borrador»**: it asks for confirmation and deletes the record. It has to exist: `generateDraft()` throws «Story already has a Bluesky post» if any record is left for the story, so a closed draft blocks generating again from `/admin/stories` and makes the auto-post fail on this channel for that story. (Until 18-dic-2026 it was called «Cancel» and deleted without asking.) The X only closes
 6. `POST /api/admin/bluesky/posts/:id/publish` sends to Bluesky API
 
 ### Manual: Pick Best from Multiple

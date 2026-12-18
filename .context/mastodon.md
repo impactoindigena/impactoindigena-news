@@ -51,7 +51,7 @@ The unified `social_auto_post` job (`server/src/jobs/socialAutoPost.ts`) uses a 
 2. Clicks "Post to Mastodon" in the bulk actions bar
 3. `POST /api/admin/mastodon/posts/generate` calls LLM to generate draft text
 4. `MastodonDraftPanel` side panel opens with editable text, character counter, and posting info
-5. Admin can edit the text, then clicks "Post to Mastodon" to publish
+5. Admin can edit the text, then clicks "Post to Mastodon" to publish. The panel's second button is **«Descartar borrador»**: it asks for confirmation and deletes the record. It has to exist: `generateDraft()` throws «Story already has a Mastodon post» if any record is left for the story, so a closed draft blocks generating again from `/admin/stories` and makes the auto-post fail on this channel for that story. (Until 18-dic-2026 it was called «Cancel» and deleted without asking.) The X only closes
 6. `POST /api/admin/mastodon/posts/:id/publish` sends to Mastodon API
 
 ### Manual: Pick Best from Multiple

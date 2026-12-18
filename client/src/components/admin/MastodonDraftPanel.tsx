@@ -68,13 +68,17 @@ export function MastodonDraftPanel({
     }
   }
 
-  const handleCancel = async () => {
-    if (draft) {
-      try {
-        await onDelete(draft.id)
-      } catch {
-        // Ignore deletion errors on cancel
-      }
+  // Borrar aquí hace un trabajo: el servidor no deja generar de nuevo una noticia
+  // que ya tiene registro de Mastodon (`generateDraft`). Por eso el botón se queda,
+  // pero dice lo que hace y pregunta antes: hasta el 18-dic-2026 se llamaba
+  // «Cancel» y borraba sin avisar.
+  const handleDiscard = async () => {
+    if (!draft) return
+    if (!window.confirm('¿Descartar este borrador? Se elimina y no se puede recuperar; para publicarlo habría que generarlo de nuevo.')) return
+    try {
+      await onDelete(draft.id)
+    } catch {
+      // El error ya lo avisa quien pasó onDelete.
     }
     setHasEdited(false)
     onClose()
@@ -155,8 +159,8 @@ export function MastodonDraftPanel({
             >
               {publishing ? 'Publishing...' : saving ? 'Saving...' : 'Post to Mastodon'}
             </Button>
-            <Button variant="secondary" onClick={handleCancel} disabled={publishing || saving}>
-              Cancel
+            <Button variant="secondary" onClick={handleDiscard} disabled={publishing || saving}>
+              Descartar borrador
             </Button>
           </div>
         </div>
