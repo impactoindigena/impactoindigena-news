@@ -161,11 +161,6 @@ export default function LinkedInPage() {
         onUpdate={async (postId, postText) => {
           await adminApi.linkedin.updateDraft(postId, postText)
         }}
-        onDelete={async (postId) => {
-          await adminApi.linkedin.deletePost(postId)
-          closePanel()
-          queryClient.invalidateQueries({ queryKey: ['linkedinPosts'] })
-        }}
       />
 
       <PageHeader

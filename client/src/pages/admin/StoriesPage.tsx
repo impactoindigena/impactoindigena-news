@@ -673,9 +673,6 @@ export default function StoriesPage() {
         onUpdate={async (postId, postText) => {
           await adminApi.linkedin.updateDraft(postId, postText)
         }}
-        onDelete={async (postId) => {
-          await adminApi.linkedin.deletePost(postId)
-        }}
       />
 
       <TwitterDraftPanel

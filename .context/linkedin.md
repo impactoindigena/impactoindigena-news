@@ -17,6 +17,8 @@ Key files: `server/src/lib/linkedin.ts` (API + auth), `server/src/services/linke
 `server/src/routes/linkedinOAuth.ts` (public callback),
 `server/src/jobs/linkedinCheckToken.ts`, `client/src/pages/admin/LinkedInPage.tsx`.
 
+**Closing the draft panel never deletes the record** (the X, Escape and «Cerrar»; until 18-dic-2026 «Cancel» deleted it). `generateDraft()` returns an existing `draft` as-is and replaces only a `failed` one, so a closed draft reopens from the story; deleting is «Eliminar» in the `/admin/linkedin` list, with confirmation. Closing is not a veto: a leftover `draft` is not «resolved» for the auto-post, which publishes it if it picks that story.
+
 ## Carousel as a document (19-nov-2026)
 
 A multi-image gallery is shown as a grid — one big tile on the left, three small

@@ -10,11 +10,13 @@ interface LinkedInDraftPanelProps {
   draft: LinkedInPost | null
   onPublish: (postId: string) => Promise<void>
   onUpdate: (postId: string, postText: string) => Promise<void>
-  onDelete: (postId: string) => Promise<void>
   publishing?: boolean
 }
 
-export function LinkedInDraftPanel({ open, onClose, draft, onPublish, onUpdate, onDelete, publishing }: LinkedInDraftPanelProps) {
+// Este panel no borra: ninguna de sus salidas toca el registro. El borrado vive en
+// «Eliminar» de /admin/linkedin, con confirmación. Hasta el 18-dic-2026 el botón
+// «Cancel» llamaba a onDelete y se llevaba un borrador que alguien solo abrió a leer.
+export function LinkedInDraftPanel({ open, onClose, draft, onPublish, onUpdate, publishing }: LinkedInDraftPanelProps) {
   const [editedText, setEditedText] = useState('')
   const [hasEdited, setHasEdited] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -37,14 +39,6 @@ export function LinkedInDraftPanel({ open, onClose, draft, onPublish, onUpdate, 
     } catch {
       setSaving(false)
     }
-  }
-
-  const handleCancel = async () => {
-    if (draft) {
-      try { await onDelete(draft.id) } catch {}
-    }
-    setHasEdited(false)
-    onClose()
   }
 
   const handleClose = () => {
@@ -129,8 +123,8 @@ export function LinkedInDraftPanel({ open, onClose, draft, onPublish, onUpdate, 
             >
               {publishing ? 'Publishing...' : saving ? 'Saving...' : 'Post to LinkedIn'}
             </Button>
-            <Button variant="secondary" onClick={handleCancel} disabled={publishing || saving}>
-              Cancel
+            <Button variant="secondary" onClick={handleClose} disabled={publishing || saving}>
+              Cerrar
             </Button>
           </div>
         </div>
