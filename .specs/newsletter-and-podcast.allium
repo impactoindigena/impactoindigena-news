@@ -1,10 +1,17 @@
 -- newsletter-and-podcast.allium
--- Distilled from: server/src/services/{newsletter,podcast,carousel,plunk}.ts
+-- Distilled from: server/src/services/{newsletter,podcast,carousel,brevo}.ts
 --
 -- Content creation workflows for newsletters and podcasts. Both follow
 -- the same pattern: create → assign stories → generate content via LLM.
--- Newsletters add HTML rendering and Plunk campaign delivery on top.
+-- Newsletters add HTML rendering and campaign delivery (Brevo) on top.
 -- Podcasts produce a script with an appended story list.
+--
+-- The email provider is Brevo. The service was called Plunk until the code
+-- moved to Brevo's API on 2026-03-03 (commit 4e8826b) and kept the file name
+-- until 2026-04-12 (71db02a). One persisted field still carries the old name,
+-- because renaming a column is a migration: NewsletterSend.plunk_campaign_id
+-- holds a Brevo campaign id. Sends made before the move may hold a Plunk one,
+-- which Brevo does not know (see RefreshRecentSends).
 
 use "./story-pipeline.allium" as pipeline
 use "./authentication.allium" as auth
@@ -14,7 +21,7 @@ config {
     stories_per_issue: Integer = 3
     select_model_tier: String = "medium"
     content_model_tier: String = "large"
-    test_segment_id: String? = null
+    test_segment_id: String? = null                    -- a Brevo list id; null = the whole newsletter list
 }
 
 -- ─── Newsletter ──────────────────────────────────────────────────
@@ -33,12 +40,12 @@ entity Newsletter {
 
 entity NewsletterSend {
     newsletter: Newsletter
-    plunk_campaign_id: String
+    plunk_campaign_id: String?                         -- Brevo campaign id; the column keeps its Plunk-era name
     is_test: Boolean
     status: sent | scheduled | sending
     html_content: String
     sent_at: Timestamp?
-    stats: String?                                     -- JSON from Plunk API
+    stats: String?                                     -- JSON from the provider (Brevo)
 }
 
 -- ─── Newsletter Workflow ─────────────────────────────────────────
@@ -100,18 +107,20 @@ rule GenerateHtml {
     ensures: newsletter.html = html
 }
 
--- Step 5a: Send test — creates a Plunk campaign targeted at the
--- test segment (or all subscribers if no segment configured).
+-- Step 5a: Send test — creates a Brevo campaign addressed to the test
+-- list (or to all subscribers if none is configured) and sends it at once.
 rule SendTest {
     when: AdminSendsTest(newsletter)
     requires: newsletter.html != null
 
-    let campaign = create_plunk_campaign(
+    let campaign = create_campaign(
         name: "[TEST] " + newsletter.title,
         subject: "[TEST] " + newsletter.title,
         body: newsletter.html,
         audience: config.test_segment_id ?? "ALL"
     )
+
+    ensures: CampaignSent(campaign)
 
     ensures: NewsletterSend.created(
         newsletter: newsletter,
@@ -123,19 +132,25 @@ rule SendTest {
     )
 }
 
--- Step 5b: Send live — creates a Plunk campaign for all subscribers,
+-- Step 5b: Send live — creates a Brevo campaign for all subscribers,
 -- optionally scheduled for a future time. Marks the newsletter as
 -- published (the edition is finalized and sent to the full list).
 rule SendLive {
     when: AdminSendsLive(newsletter, scheduled_for?)
     requires: newsletter.html != null
 
-    let campaign = create_plunk_campaign(
+    let campaign = create_campaign(
         name: newsletter.title,
         subject: newsletter.title,
         body: newsletter.html,
         audience: "ALL"
     )
+
+    -- One or the other, never both (see "Scheduling" below).
+    if scheduled_for != null:
+        ensures: CampaignScheduled(campaign, scheduled_for)
+    if scheduled_for = null:
+        ensures: CampaignSent(campaign)
 
     ensures: newsletter.status = published
 
@@ -149,8 +164,8 @@ rule SendLive {
     )
 }
 
--- Stats refresh — reads the campaign from the email provider (Brevo
--- since the Plunk era; the field keeps its old name). It is also where
+-- Stats refresh — reads the campaign from the email provider (Brevo;
+-- the field plunk_campaign_id keeps its old name). It is also where
 -- a send finally becomes `sent`: until 2026-11-02 no rule wrote that
 -- status, every live send stayed `sending`, and the public archive,
 -- which required `sent`, showed all 52 editions without a date.
@@ -182,8 +197,8 @@ rule ArchiveDate {
 
 rule RefreshRecentSends {
     -- A send job, after its own send, brings earlier editions up to date.
-    -- Bounded by creation date: older sends may carry a Plunk campaign id
-    -- the current provider does not know, and asking for them would fail
+    -- Bounded by creation date: older sends may carry a campaign id from
+    -- when the provider was Plunk, which Brevo does not know, and asking for them would fail
     -- on every run. One failed refresh does not stop the others nor fail
     -- the job: the edition is already sent.
     when: SendJobFinished(job)

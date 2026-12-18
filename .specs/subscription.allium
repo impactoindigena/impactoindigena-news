@@ -1,5 +1,5 @@
 -- subscription.allium
--- Distilled from: server/src/services/{subscribe,plunk,supresion}.ts,
+-- Distilled from: server/src/services/{subscribe,brevo,supresion}.ts,
 --                 server/src/routes/public/subscribe.ts,
 --                 server/src/routes/admin/{subscribers,supresion}.ts
 --
@@ -11,6 +11,9 @@
 --
 -- El campo `plunk_contact_id` conserva el nombre del proveedor ANTERIOR
 -- porque asi se llama la columna en la base; renombrarlo es una migracion.
+-- Guarda el id del contacto en Brevo. El codigo paso a la API de Brevo el
+-- 3-mar-2026 (4e8826b) y el archivo dejo de llamarse plunk.ts el 12-abr-2026
+-- (71db02a); esta spec siguio describiendo a Plunk hasta el 18-dic-2026.
 --
 -- Visitors are unauthenticated public users, distinct from the
 -- admin User entity in authentication.allium.
@@ -29,7 +32,7 @@ config {
 -- (admin accounts with password and role).
 external entity Visitor {}
 
-external entity PlunkContact {
+external entity BrevoContact {
     id: String
     email: String
     subscribed: Boolean
@@ -40,7 +43,7 @@ external entity PlunkContact {
 entity PendingSubscription {
     email: String
     token: String                                      -- UUID, single-use
-    plunk_contact_id: String?                          -- linked Plunk contact
+    plunk_contact_id: String?                          -- linked Brevo contact (column keeps the Plunk-era name)
     expires_at: Timestamp
     confirmed_at: Timestamp?
 
@@ -50,18 +53,30 @@ entity PendingSubscription {
 }
 
 -- ─── Email Validation ─────────────────────────────────────────────
--- Validated both client-side (basic format regex) and server-side
--- (Plunk verify API). The server-side check is the authoritative
--- one; client-side validation is a UX convenience only.
+-- Validated both client-side (basic format regex) and server-side. The
+-- server-side checks are the authoritative ones; client-side validation
+-- is a UX convenience only. Neither calls the email provider's API:
 --
--- Plunk checks three conditions — all must pass:
---   1. valid: email format is correct
---   2. domainExists: DNS MX record exists for the domain
---   3. isDisposable: rejects throwaway email services
+--   1. Format: the route's schema (a valid address, at most 255 characters)
+--      rejects a malformed address before the service runs.
+--   2. The service's own check, `verify_email`: a DNS MX lookup on the
+--      domain plus a fixed list of throwaway-mail domains. Until 2026-03-03
+--      this was a call to Plunk's verify endpoint. Brevo has none: from then
+--      until 2026-04-07 the function accepted every address, and since
+--      8cf37d0 the check is local.
+--        domain_exists: the MX lookup returns at least one record
+--        is_disposable: the domain is on the list
+--        valid:         domain_exists and not is_disposable
 --
--- If the Plunk API itself is unreachable, validation is skipped
--- entirely (graceful degradation — better to allow a potentially
--- bad email than to block all subscriptions).
+-- KNOWN GAP between this contract's intent and the code.
+-- The intent was graceful degradation: if the check cannot be made,
+-- validation is skipped (better to allow a potentially bad email than to
+-- block all subscriptions). `subscribe` does skip when `verify_email`
+-- THROWS, but `verify_email` catches EVERY error of the MX lookup and
+-- answers domain_exists = false. So today it never throws, the skip never
+-- happens, and a DNS failure of any kind —not only «the domain does not
+-- exist»— rejects the subscription. The rule below describes the skeleton
+-- the code has; the gap is in `verify_email`.
 
 value EmailVerifyResult {
     valid: Boolean
@@ -88,10 +103,10 @@ rule Subscribe {
 rule ValidateAndCreateSubscription {
     when: ValidateAndCreateSubscription(email, first_name?)
 
-    -- Email validation via Plunk API (graceful degradation — if
-    -- the API call fails, skip validation and proceed).
-    -- This is NOT a hard requires: on API failure the subscription
-    -- continues. Only explicit validation failures are rejected.
+    -- Email validation (see «Email Validation» above). The code skips
+    -- the check if `verify_email` throws, which today it does not: so
+    -- verify_result is null only in theory. Only explicit validation
+    -- failures are rejected.
     let verify_result = try_verify_email(email)
 
     -- Reject only on explicit failure, not on API unavailability
@@ -108,20 +123,24 @@ rule ValidateAndCreateSubscription {
     for entry in stale:
         ensures: not exists entry
 
-    -- Create Plunk contact (subscribed: false until confirmed).
-    -- Graceful: if Plunk fails, plunk_contact_id will be null.
-    let plunk_contact = try_create_plunk_contact(email, subscribed: false)
+    -- Create the Brevo contact, outside the newsletter list until the
+    -- visitor confirms. Graceful: if Brevo fails, plunk_contact_id will
+    -- be null.
+    let brevo_contact = try_create_contact(email, subscribed: false)
 
     -- Create pending subscription with confirmation token
     let token = random_uuid()
     ensures: PendingSubscription.created(
         email: email,
         token: token,
-        plunk_contact_id: plunk_contact?.id,
+        plunk_contact_id: brevo_contact?.id,
         expires_at: now + config.confirm_token_expiry_hours.hours
     )
 
-    -- Send confirmation email via Plunk transactional API
+    -- Send the confirmation email through Brevo's transactional email.
+    -- Unlike the Brevo contact above this step is NOT graceful: if it fails the
+    -- visitor is told so (EmailDeliveryError), because otherwise they would
+    -- wait for a message that is not coming.
     ensures: ConfirmationEmailSent(email, token, first_name)
 }
 
@@ -135,13 +154,13 @@ rule ConfirmSubscription {
     requires: not pending.is_confirmed
     requires: not pending.is_expired
 
-    -- Update Plunk contact to subscribed (graceful degradation —
-    -- if Plunk fails, still mark as confirmed locally)
+    -- Update the Brevo contact to subscribed (graceful degradation —
+    -- if Brevo fails, still mark as confirmed locally)
     -- El identificador cae al correo cuando no hay id: quien vuelve tras
     -- darse de baja ya tiene contacto en Brevo, asi que el alta fallo por
     -- duplicado y dejo el id en null. Re-suscribir tambien levanta la lista
     -- de supresion, sin la cual la baja seria irreversible.
-    ensures: try_update_contact(pending.plunk_contact_id or subscriber.email,
+    ensures: try_update_contact(pending.plunk_contact_id or email,
         subscribed: true, suppressed: false)
     -- Si el contacto ya no existe (la limpieza de altas abandonadas pudo
     -- borrarlo mientras la persona volvia a suscribirse), se crea dentro
@@ -150,7 +169,7 @@ rule ConfirmSubscription {
     -- se recrea. Si la fila desaparece despues, al marcarla, el contacto
     -- recreado se borra.
     if provider_contact_missing and exists pending:
-        ensures: try_create_contact(subscriber.email, subscribed: true)
+        ensures: try_create_contact(email, subscribed: true)
 
     ensures: pending.confirmed_at = now
 }
@@ -287,7 +306,8 @@ surface SubscribeForm {
     guidance:
         "Show a single email field with optional first name.
         Client-side: validate email format with regex before submitting.
-        Server-side: Plunk verify API provides authoritative validation.
+        Server-side: the route's format schema and the MX / throwaway-domain
+        check provide authoritative validation.
         On success, display a message directing the visitor to check
         their inbox. On EmailValidationError, show the error inline."
 }
