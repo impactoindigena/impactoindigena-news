@@ -76,10 +76,6 @@ const JOB_SEEDS: Array<{ jobName: string; cronExpression: string; enabled?: bool
   { jobName: 'generate_newsletter',       cronExpression: '0 1 * * 3,6' },
   // send_newsletter: lunes y jueves 9 AM
   { jobName: 'send_newsletter',           cronExpression: '0 9 * * 1,4' },
-  // send_private_newsletter: lunes 9:30 AM (offset para no solapar con el
-  // publico). Solo lunes: es lo que la base tenia el 8-sep, aunque este archivo
-  // declaraba tambien el jueves. Alguien lo redujo desde el panel.
-  { jobName: 'send_private_newsletter',   cronExpression: '30 9 * * 1' },
   // send_weekly_newsletter: lunes 6 AM — resumen semana anterior
   { jobName: 'send_weekly_newsletter',    cronExpression: '0 6 * * 1',  enabled: true },
   // send_community_digest: lunes 5 AM — enabled by default
@@ -87,8 +83,6 @@ const JOB_SEEDS: Array<{ jobName: string; cronExpression: string; enabled?: bool
   // send_alerts: diario 6 AM — enabled by default
   { jobName: 'send_alerts',               cronExpression: '0 6 * * *',  enabled: true },
   // --- Content ---
-  // generate_editorial: domingos 2 AM (antes del lunes)
-  { jobName: 'generate_editorial',  cronExpression: '0 2 * * 0' },
   // ingest_agenda: diario 1 AM — pobla "Incidencia Internacional" desde RSS/iCal
   { jobName: 'ingest_agenda',       cronExpression: '0 1 * * *',  enabled: true },
   // agenda_weekly_digest: viernes 6 AM — resumen semanal de la agenda. Queda

@@ -29,7 +29,7 @@ Alrededor de ese núcleo hay funcionalidad que el pipeline alimenta:
 | **Datos abiertos** | Endpoint de datos agregados, widgets embebibles y API pública documentada |
 | **Analítica propia** | Medición de visitas sin cookies ni terceros, con filtro de bots y retención acotada |
 
-El programador in-process ejecuta **31 jobs** distintos, desde el pipeline hasta la renovación de tokens de redes sociales y la limpieza de datos por retención legal.
+El programador in-process ejecuta **29 jobs** distintos, desde el pipeline hasta la renovación de tokens de redes sociales y la limpieza de datos por retención legal.
 
 ## Cómo se organiza la cobertura
 

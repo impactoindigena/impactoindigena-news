@@ -36,10 +36,8 @@ export const JOB_DISPLAY_NAMES: Record<JobName, string> = {
   facebook_check_token: 'Facebook Token Check',
   generate_newsletter: 'Generate Newsletter',
   send_newsletter: 'Send Newsletter',
-  send_private_newsletter: 'Send Private Newsletter',
   send_community_digest: 'Send Community Digest',
   send_alerts: 'Send Alerts',
-  generate_editorial: 'Generate Editorial',
   google_news_discover: 'Google News Discover',
   cleanup_auth_data: 'Cleanup Auth Data',
   cleanup_subscriptions: 'Cleanup Subscriptions',
@@ -65,10 +63,8 @@ export const JOB_PIPELINE_ORDER: JobName[] = [
   'facebook_check_token',
   'generate_newsletter',
   'send_newsletter',
-  'send_private_newsletter',
   'send_community_digest',
   'send_alerts',
-  'generate_editorial',
 ]
 
 const STATUS_LABELS: Partial<Record<string, string>> = {
