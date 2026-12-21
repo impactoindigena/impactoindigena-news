@@ -68,7 +68,7 @@ vi.mock('./llm.js', () => ({
 vi.mock('../prompts/instagram.js', () => ({ buildInstagramCaptionPrompt: vi.fn(() => 'PROMPT') }))
 vi.mock('../config.js', () => ({
   config: {
-    instagram: { metrics: { maxAgeDays: 30 } },
+    instagram: { metrics: { maxAgeDays: 30 }, generatingStaleMinutes: 60 },
     r2: { endpoint: 'https://r2.test', accessKeyId: 'k', secretAccessKey: 's', publicUrl: 'https://pub.r2.test' },
   },
 }))
@@ -384,6 +384,33 @@ describe('generateDraft desde el artículo original', () => {
     expect(mockPrisma.instagramPost.create).not.toHaveBeenCalled()
   })
 
+  // Un reinicio del servidor a mitad del armado deja el registro en
+  // `generating` para siempre. Antes se devolvía tal cual en cada corrida.
+  it('rehace un borrador colgado en generating hace más del tope', async () => {
+    const haceDosHoras = new Date(Date.now() - 2 * 60 * 60_000)
+    mockPrisma.instagramPost.findFirst.mockResolvedValue({
+      id: 'colgado', status: 'generating', slideUrls: [], createdAt: haceDosHoras, updatedAt: haceDosHoras,
+    })
+
+    const post = await generateDraft('s1', { esperar: true })
+
+    expect(mockPrisma.instagramPost.delete).toHaveBeenCalledWith({ where: { id: 'colgado' } })
+    expect(mockPrisma.instagramPost.create).toHaveBeenCalled()
+    expect(post.status).toBe('draft')
+  })
+
+  it('deja en paz un borrador que se está armando ahora', async () => {
+    const recien = new Date(Date.now() - 2 * 60_000)
+    const existente = { id: 'en-curso', status: 'generating', slideUrls: [], createdAt: recien, updatedAt: recien }
+    mockPrisma.instagramPost.findFirst.mockResolvedValue(existente)
+
+    const post = await generateDraft('s1', { esperar: true })
+
+    expect(post).toBe(existente)
+    expect(mockPrisma.instagramPost.delete).not.toHaveBeenCalled()
+    expect(mockPrisma.instagramPost.create).not.toHaveBeenCalled()
+  })
+
   it('un rechazado se rehace al pedirlo de nuevo', async () => {
     mockPrisma.instagramPost.findFirst.mockResolvedValue({ id: 'r', status: 'rejected', slideUrls: [] })
 
@@ -416,6 +443,31 @@ describe('publishPost, el único punto de salida', () => {
     await publishPost('p1')
 
     expect(mockPrisma.instagramPost.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'publishing', error: null } }))
+  })
+
+  it('sin esperar (el panel), vuelve de inmediato aunque Instagram falle después', async () => {
+    mockPrisma.instagramPost.findUnique.mockResolvedValue(post())
+    mockLib.createCarouselPost.mockRejectedValue(new Error('Failed to create carousel item: media URL'))
+
+    await expect(publishPost('p1')).resolves.toMatchObject({ status: 'publishing' })
+  })
+
+  // El job automático anotaba «published successfully» aunque Meta rechazara
+  // el post después: el fallo solo se veía en el panel.
+  it('con esperar, lanza si Instagram no publicó y deja el post en failed', async () => {
+    mockPrisma.instagramPost.findUnique.mockResolvedValue(post())
+    mockLib.createCarouselPost.mockRejectedValue(new Error('Failed to create carousel item: media URL'))
+
+    await expect(publishPost('p1', { esperar: true })).rejects.toThrow(/Instagram no publicó el post: .*media URL/)
+    expect(estadoFinal()).toMatchObject({ status: 'failed', error: expect.stringContaining('media URL') })
+  })
+
+  it('con esperar, vuelve cuando el post ya quedó publicado', async () => {
+    mockPrisma.instagramPost.findUnique.mockResolvedValue(post())
+
+    await publishPost('p1', { esperar: true })
+
+    expect(estadoFinal()).toMatchObject({ status: 'published', instagramPostId: 'ig-1' })
   })
 
   it('no publica un borrador del carrusel anterior', async () => {

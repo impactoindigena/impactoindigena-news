@@ -65,7 +65,8 @@ export async function generateDraft(storyId: string, opciones: GenerateDraftOpti
   if (!story.title) throw new Error('Story must be fully analyzed')
 
   // A draft (or still-generating) post built from the original is returned so
-  // the panel reopens seamlessly. A failed or rejected one is deleted and
+  // the panel reopens seamlessly. One stuck in generating past
+  // `generatingStaleMinutes` is deleted and rebuilt. A failed or rejected one is deleted and
   // regenerated, and so is a draft from the previous generator (AI summary):
   // that one must never be published. Published blocks.
   const existingPost = await prisma.instagramPost.findFirst({
@@ -73,9 +74,17 @@ export async function generateDraft(storyId: string, opciones: GenerateDraftOpti
     include: { story: { include: { feed: true, issue: true } } },
   })
   if (existingPost) {
-    if (existingPost.status === 'generating') return existingPost
+    const colgado = existingPost.status === 'generating' && generacionColgada(existingPost)
+    if (existingPost.status === 'generating' && !colgado) return existingPost
     if (existingPost.status === 'draft' && armadoDesdeElOriginal(existingPost.slideUrls)) return existingPost
-    if (existingPost.status === 'draft' || existingPost.status === 'failed' || existingPost.status === 'rejected') {
+    if (colgado) {
+      // Quedó colgado: el servidor se reinició a mitad del armado y nadie lo
+      // iba a terminar. Antes se devolvía tal cual para siempre: el job lo
+      // mandaba a publicar, fallaba con «Can only publish draft posts» y la
+      // noticia seguía entre las candidatas, así que podía repetirse cada día.
+      await prisma.instagramPost.delete({ where: { id: existingPost.id } })
+      log.warn({ storyId, postId: existingPost.id, desde: existingPost.updatedAt }, 'stale Instagram draft stuck in generating, regenerating')
+    } else if (existingPost.status === 'draft' || existingPost.status === 'failed' || existingPost.status === 'rejected') {
       await prisma.instagramPost.delete({ where: { id: existingPost.id } })
       log.info({ storyId, postId: existingPost.id, status: existingPost.status }, 'discarded Instagram post, regenerating from the original')
     } else {
@@ -118,6 +127,20 @@ export async function generateDraft(storyId: string, opciones: GenerateDraftOpti
  */
 function revisarElPie(cuerpo: string, original: string): CarouselAviso[] {
   return [...revisarCuerpoDelPie(cuerpo), ...revisarPie(cuerpo, original)]
+}
+
+/**
+ * Un registro en `generating` que no se toca hace más de
+ * `config.instagram.generatingStaleMinutes` quedó huérfano: el armado corre en
+ * el mismo proceso, y un reinicio (el servidor baja `main` cada 5 min) lo corta
+ * sin pasar por el `catch` que lo marcaría `failed`.
+ */
+function generacionColgada(post: { updatedAt?: Date | null; createdAt?: Date | null }): boolean {
+  const desde = post.updatedAt ?? post.createdAt
+  if (!desde) return false
+  const minutos = config.instagram.generatingStaleMinutes
+  const tope = Number.isFinite(minutos) && minutos > 0 ? minutos : 60
+  return Date.now() - new Date(desde).getTime() > tope * 60_000
 }
 
 /** El post no se publica: queda `rejected` con el motivo, para verlo en el panel. */
@@ -289,7 +312,17 @@ export async function getPostById(postId: string) {
 // Publishing
 // ---------------------------------------------------------------------------
 
-export async function publishPost(postId: string) {
+export interface PublishPostOptions {
+  /**
+   * Esperar a que Instagram termine y lanzar si falló. Lo usa el job automático:
+   * sin esperar, anotaba «auto-post published successfully» aunque Meta
+   * rechazara el post un minuto después, y el fallo solo se veía en el panel.
+   * El panel no espera (el proxy corta a los ~45 s): consulta el estado.
+   */
+  esperar?: boolean
+}
+
+export async function publishPost(postId: string, opciones: PublishPostOptions = {}) {
   if (!isInstagramConfigured()) {
     throw new Error('Instagram credentials not configured')
   }
@@ -341,18 +374,28 @@ export async function publishPost(postId: string) {
 
   // 2200: tope de caracteres del caption en Instagram (el mismo con que se
   // recorta el borrador al generarlo). La línea de IA cabe siempre entera.
-  void runPublish(postId, slideUrls, withAiLabel(caption, 2200)).catch(async (err) => {
+  const trabajo = runPublish(postId, slideUrls, withAiLabel(caption, 2200)).catch(async (err) => {
     log.error({ err, postId }, 'background Instagram publish crashed')
+    const error = err instanceof Error ? err.message : 'Publish failed'
     await prisma.instagramPost
-      .update({ where: { id: postId }, data: { status: 'failed', error: err instanceof Error ? err.message : 'Publish failed' } })
+      .update({ where: { id: postId }, data: { status: 'failed', error } })
       .catch(() => {})
+    return { ok: false as const, error }
   })
 
+  if (!opciones.esperar) {
+    void trabajo
+    return publishing
+  }
+  const resultado = await trabajo
+  if (!resultado.ok) throw new Error(`Instagram no publicó el post: ${resultado.error}`)
   return publishing
 }
 
+type ResultadoPublicacion = { ok: true } | { ok: false; error: string }
+
 /** Background worker: upload slides to Instagram and finalize the post status. */
-async function runPublish(postId: string, slideUrls: string[], caption: string): Promise<void> {
+async function runPublish(postId: string, slideUrls: string[], caption: string): Promise<ResultadoPublicacion> {
   try {
     // Use carousel for multiple slides, single-image for one
     const result = slideUrls.length > 1
@@ -370,6 +413,7 @@ async function runPublish(postId: string, slideUrls: string[], caption: string):
     })
 
     log.info({ postId, instagramPostId: result.id, slideCount: slideUrls.length }, 'Instagram post published')
+    return { ok: true }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : 'Unknown error'
     await prisma.instagramPost.update({
@@ -377,6 +421,7 @@ async function runPublish(postId: string, slideUrls: string[], caption: string):
       data: { status: 'failed', error: errorMessage },
     })
     log.error({ err, postId }, 'failed to publish Instagram post')
+    return { ok: false, error: errorMessage }
   }
 }
 
