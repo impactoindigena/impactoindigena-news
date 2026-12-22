@@ -59,9 +59,10 @@ function preloadDeImagen(imageUrl: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// /story-html — primary serving path for /stories/* on Azure SWA.
-// staticwebapp.config.json rewrites /stories/* here; SWA forwards the original
-// URL in the x-ms-original-url header (rewrites can't carry path params).
+// /story-html — primary serving path for /stories/*.
+// client/functions/_middleware.ts (Cloudflare Pages) forwards /stories/* here,
+// with the slug in ?slug= and the original URL in x-ms-original-url, the header
+// name inherited from Azure Static Web Apps.
 // Serves the React shell with story-specific OG tags, canonical, and JSON-LD
 // to EVERY request (humans hydrate the app normally; crawlers read the meta).
 // This covers all stories — including ones published minutes ago — unlike

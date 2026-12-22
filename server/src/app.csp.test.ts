@@ -13,14 +13,13 @@ vi.mock('./services/analysis.js', () => ({
   bulkPreAssess: vi.fn(), bulkAssess: vi.fn(), bulkSelect: vi.fn(),
 }))
 
-// El Static Web App declara el origen de R2 en su `connect-src`. La CSP del
-// servidor tiene que nombrar el mismo, o una página servida por Express no podría
-// leer el snapshot de la portada y fallaría solo en producción, en silencio.
-const swaConfig = JSON.parse(
-  readFileSync(
-    fileURLToPath(new URL('../../client/public/staticwebapp.config.json', import.meta.url)),
-    'utf-8',
-  ),
+// El sitio declara el origen de R2 en el `connect-src` de `client/public/_headers`
+// (Cloudflare Pages). La CSP del servidor tiene que nombrar el mismo, o una página
+// servida por Express no podría leer el snapshot de la portada y fallaría solo en
+// producción, en silencio.
+const cabecerasDelSitio = readFileSync(
+  fileURLToPath(new URL('../../client/public/_headers', import.meta.url)),
+  'utf-8',
 )
 
 function connectSrc(csp: string): string[] {
@@ -28,10 +27,9 @@ function connectSrc(csp: string): string[] {
   return dir ? dir.split(/\s+/).slice(1) : []
 }
 
-const swaCsp: string =
-  swaConfig.globalHeaders?.['Content-Security-Policy'] ??
-  swaConfig.routes.map((r: any) => r.headers?.['Content-Security-Policy']).find(Boolean)
-const r2Del_SWA = connectSrc(swaCsp).find((o) => o.startsWith('https://') && o.includes('.r2.dev'))!
+// La primera CSP del archivo es la del bloque `/*`, la de todo el sitio.
+const cspDelSitio = cabecerasDelSitio.match(/^ +Content-Security-Policy: (.+)$/m)?.[1] ?? ''
+const r2DelSitio = connectSrc(cspDelSitio).find((o) => o.startsWith('https://') && o.includes('.r2.dev'))!
 
 // Reiniciar módulos reimporta todo el grafo de la app: pasa de los 5 s por defecto.
 vi.setConfig({ testTimeout: 30_000 })
@@ -46,17 +44,17 @@ vi.setConfig({ testTimeout: 30_000 })
 await import('./app.js')
 
 describe('CSP del servidor: R2 en connect-src', () => {
-  it('el Static Web App declara un origen de R2 (precondición del test)', () => {
-    expect(r2Del_SWA).toBeTruthy()
+  it('el sitio declara un origen de R2 (precondición del test)', () => {
+    expect(r2DelSitio).toBeTruthy()
   })
 
-  it('con R2_PUBLIC_URL configurada, el servidor permite el mismo origen que el SWA', async () => {
-    process.env.R2_PUBLIC_URL = `${r2Del_SWA}/`
+  it('con R2_PUBLIC_URL configurada, el servidor permite el mismo origen que el sitio', async () => {
+    process.env.R2_PUBLIC_URL = `${r2DelSitio}/`
     vi.resetModules()
     const { default: app } = await import('./app.js')
     const res = await request(app).get('/api/nonexistent-route')
 
-    expect(connectSrc(res.headers['content-security-policy'])).toEqual(["'self'", r2Del_SWA])
+    expect(connectSrc(res.headers['content-security-policy'])).toEqual(["'self'", r2DelSitio])
   })
 
   it('sin R2_PUBLIC_URL se queda en self, sin abrir nada de más', async () => {

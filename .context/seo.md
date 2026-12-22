@@ -49,9 +49,9 @@ served, but it would be a second, stale copy that the next change of
 `_routes.json` could expose.
 
 > History: Render (until 2026-05), Azure Static Web Apps with rewrites in
-> `staticwebapp.config.json` (May to 24-nov-2026), Cloudflare Pages since. The
-> rewrites in `staticwebapp.config.json` no longer serve production; the file
-> stays because tests and the CSP still read it.
+> `staticwebapp.config.json` (May to 24-nov-2026), Cloudflare Pages since. That
+> file was removed on 21-dic-2026: what it declared lives in `_headers`,
+> `_redirects`, `_routes.json` and `client/functions/_middleware.ts`.
 
 ### Configuration
 
@@ -151,6 +151,16 @@ Google documents two ways out for single-page apps (JavaScript SEO basics): a JS
 - **Only when the page really does not exist** (`lib/noEncontrado.ts`): the API answered 404, or answered with no data. A network error or a 5xx does not count, or a backend hiccup while Googlebot renders would drop a real page from the index. The story page used to compute `!story || is404`, which is true on a 500 too; its «service temporarily unavailable» message never showed. Fixed with the same helper.
 
 The fallback HTML still carries the homepage's `canonical` and content for non-JS crawlers. Google renders JavaScript and sees the `noindex`; others may not.
+
+### Missing files are not pages: 404 (21-dic-2026)
+
+Azure left `/assets/*`, `/images/*`, `/.well-known/*` and root files by extension out of that fallback. The move to Cloudflare lost it: measured 21-dic, a chunk from the previous deploy answered **200 with the homepage inside** and the one-year `immutable` cache of `/assets/*`, and Cloudflare's edge stored it (`cf-cache-status: HIT`).
+
+- `client/public/assets/404.html` and `client/public/images/404.html`: Pages answers with the nearest `404.html` going up the path, status 404, and everything else keeps the SPA fallback.
+- **Never add `client/public/404.html`.** A root one turns SPA mode off and breaks every client route that is not prerendered. `cloudflare-config.test.ts` fails if it appears or if the other two go missing.
+- `/.well-known/*` and `/llms.txt` are cut in `_middleware.ts`.
+- Not covered: invented files at the root (`/x.json`, `/x.png`) still get the homepage.
+- Pages replaces the cache header of any 404 with `no-store`, even under `/assets/*` (`wrangler pages dev`, 21-dic), so neither the browser nor the edge keeps it. A wrong answer already stored at the edge stays until it expires or the cache is purged.
 
 ## One description per page (2-nov-2026)
 

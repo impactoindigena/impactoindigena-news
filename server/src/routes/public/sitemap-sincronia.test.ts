@@ -147,8 +147,8 @@ describe('las rutas dinamicas: el sitemap y el prerender usan los mismos prefijo
 
   it('ningun prefijo esta en el sitemap sin prerenderizarse', () => {
     // Las historias se sirven desde el backend a proposito, no se prerenderizan
-    // (staticwebapp.config.json → /api/og/story-html), asi que su prefijo no
-    // tiene por que estar en el cliente.
+    // (client/functions/_middleware.ts → /api/og/story-html), asi que su prefijo
+    // no tiene por que estar en el cliente.
     const soloServidor = [...delSitemap].filter((p) => p !== 'stories' && !delCliente.has(p))
     expect(
       soloServidor,

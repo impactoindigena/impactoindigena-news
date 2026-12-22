@@ -18,7 +18,7 @@ This document covers the public site's routes, components, data flow, and issue 
 
 There is no `/contact` route or component: that path falls through to `NotFoundPage`.
 
-All routes are registered in both `App.tsx` and `routes.ts` (for sitemap generation). Prerendered at build time: every path in `routes.ts` plus the issues, subsections and communities the build fetches from the API (`client/vite.config.ts`). Story pages are not prerendered: `/stories/*` is rewritten to `/api/og/story-html` (`staticwebapp.config.json`). Dynamic story routes are added to the sitemap via `generate-sitemap.ts`.
+All routes are registered in both `App.tsx` and `routes.ts` (for sitemap generation). Prerendered at build time: every path in `routes.ts` plus the issues, subsections and communities the build fetches from the API (`client/vite.config.ts`). Story pages are not prerendered: `/stories/*` is rewritten to `/api/og/story-html` (`client/functions/_middleware.ts`). Dynamic story routes are added to the sitemap via `generate-sitemap.ts`.
 
 ## Public API
 

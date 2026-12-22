@@ -2,7 +2,7 @@
  * Precarga la imagen del hero de la portada, resolviendola en el navegador.
  *
  * POR QUE ES UN ARCHIVO Y NO UN SCRIPT EN LINEA: la CSP del sitio declara
- * `script-src 'self'` sin `unsafe-inline` (client/public/staticwebapp.config.json),
+ * `script-src 'self'` sin `unsafe-inline` (client/public/_headers),
  * asi que TODO script en linea queda bloqueado. La primera version de esto era
  * inline y en produccion no llegaba a ejecutarse nunca — el navegador la
  * rechazaba con «Executing inline script violates the following Content Security

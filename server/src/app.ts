@@ -42,9 +42,9 @@ app.use(exigirSecretoDeOrigen())
  * Origen del bucket público de R2, o null si no está configurado o no es una URL.
  *
  * El cliente lee de ahí el snapshot de la portada (`homepage.json`). La CSP del
- * Static Web App ya lo declara en `connect-src` (client/public/staticwebapp.config.json);
- * esta es la copia de la del servidor, y `app.csp.test.ts` vigila que las dos
- * nombren el mismo origen.
+ * sitio ya lo declara en `connect-src` (client/public/_headers); esta es la copia
+ * de la del servidor, y `app.csp.test.ts` vigila que las dos nombren el mismo
+ * origen.
  */
 export function r2ConnectOrigin(publicUrl: string = config.r2.publicUrl): string | null {
   if (!publicUrl) return null

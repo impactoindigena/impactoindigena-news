@@ -65,7 +65,7 @@ function htmlTransformPlugin(): Plugin {
 // PRERENDER_API_URL. Falls back to VITE_API_URL for local/other deploys.
 //
 // Story pages are NOT prerendered: /stories/* is rewritten to the backend
-// (staticwebapp.config.json → /api/og/story-html), which serves the shell with
+// (functions/_middleware.ts → /api/og/story-html), which serves the shell with
 // always-fresh OG tags for every story, including ones published after the
 // last frontend deploy. Prerendering here covers the home, evergreen pages,
 // issues, and communities.

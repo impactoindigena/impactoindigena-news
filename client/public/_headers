@@ -1,5 +1,4 @@
-# Cabeceras del sitio en Cloudflare Pages. Traducción de `globalHeaders` y de las
-# rutas con cabeceras de `staticwebapp.config.json` (Azure Static Web Apps).
+# Cabeceras del sitio en Cloudflare Pages.
 # OJO: este archivo solo se aplica a lo estático. Las respuestas que arman las
 # Functions (/api/*, /stories/*, sitemaps y feeds) reciben las mismas cabeceras
 # desde `functions/_middleware.ts`, que es donde viven para ellas.
@@ -20,7 +19,7 @@
   Cache-Control: public, max-age=2592000
 
 # /embed se incrusta en sitios de terceros: sin X-Frame-Options y con
-# frame-ancestors abierto, igual que en Azure.
+# frame-ancestors abierto. Lo vigila `src/lib/cloudflare-config.test.ts`.
 /embed
   ! X-Frame-Options
   ! Content-Security-Policy
