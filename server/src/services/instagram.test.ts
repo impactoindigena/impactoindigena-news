@@ -52,6 +52,14 @@ const mockLLM = vi.hoisted(() => ({ invoke: vi.fn() }))
 const mockAviso = vi.hoisted(() => ({ avisoParaPublicar: vi.fn(async () => null as unknown) }))
 vi.mock('./avisoClientes.js', () => mockAviso)
 
+// El correo de post incompleto (B49) se prueba en lib/notify.test.ts. Va envuelto en
+// una función async propia porque vitest atiende los rechazos de un `vi.fn`: sin la
+// envoltura, un rechazo que el servicio dejara suelto pasaría inadvertido.
+const mockNotify = vi.hoisted(() => ({ notifyIncompleteInstagramPost: vi.fn(async (_post: unknown) => {}) }))
+vi.mock('../lib/notify.js', () => ({
+  notifyIncompleteInstagramPost: async (post: unknown) => mockNotify.notifyIncompleteInstagramPost(post),
+}))
+
 vi.mock('../lib/instagram.js', () => ({ ...mockLib, InstagramAuthError, InstagramMediaUnavailableError }))
 vi.mock('../lib/prisma.js', () => ({ default: mockPrisma }))
 vi.mock('../lib/logger.js', () => ({
@@ -492,6 +500,93 @@ describe('publishPost, el único punto de salida', () => {
 
     await expect(publishPost('p1')).rejects.toThrow(/El pie no pasó los candados/)
     expect(mockPrisma.instagramPost.update).not.toHaveBeenCalled()
+  })
+
+  // B49. Meta puede publicar el carrusel y avisar que dejó algo fuera.
+  describe('si Instagram lo publicó incompleto', () => {
+    const PERMALINK = 'https://instagram.com/p/x'
+    const incompleto = (configIssue: string) => {
+      mockLib.createCarouselPost.mockResolvedValue({ id: 'ig-1', permalink: PERMALINK, configIssue })
+    }
+
+    beforeEach(() => {
+      mockPrisma.instagramPost.findUnique.mockResolvedValue(post())
+      mockPrisma.instagramPost.update.mockResolvedValue({ id: 'p1', status: 'publishing', story: noticia() })
+      mockNotify.notifyIncompleteInstagramPost.mockResolvedValue(undefined)
+    })
+
+    // Está en vivo: en `failed`, el panel ofrecería publicarlo otra vez.
+    it('sin el texto: queda publicado, y el panel dice qué pasó y cómo se arregla', async () => {
+      incompleto('CAPTION_NOT_ATTACHED')
+
+      await publishPost('p1', { esperar: true })
+
+      expect(estadoFinal()).toMatchObject({
+        status: 'published',
+        instagramPostId: 'ig-1',
+        permalink: PERMALINK,
+        error: 'Salió sin el texto. Se agrega a mano en Instagram: Opciones → Editar. (Meta: CAPTION_NOT_ATTACHED)',
+      })
+    })
+
+    it('por otra cosa: queda publicado, pide revisarlo y conserva lo que dijo Meta', async () => {
+      incompleto('USER_TAGGING_FAILURE')
+
+      await publishPost('p1', { esperar: true })
+
+      expect(estadoFinal().status).toBe('published')
+      expect(estadoFinal().error).toMatch(/^Salió incompleto: .*Hay que revisarlo en Instagram\. \(Meta: USER_TAGGING_FAILURE\)$/)
+    })
+
+    it('avisa una vez, con el texto exacto que se mandó a publicar', async () => {
+      incompleto('CAPTION_NOT_ATTACHED')
+
+      await publishPost('p1', { esperar: true })
+
+      const enviado = mockLib.createCarouselPost.mock.calls[0][1]
+      expect(enviado).toContain('Reporteó: Radio Kurruf')
+      expect(mockNotify.notifyIncompleteInstagramPost).toHaveBeenCalledTimes(1)
+      expect(mockNotify.notifyIncompleteInstagramPost).toHaveBeenCalledWith({
+        configIssue: 'CAPTION_NOT_ATTACHED',
+        storyTitle: 'Mapuches enfrentan desalojo',
+        permalink: PERMALINK,
+        caption: enviado,
+      })
+    })
+
+    it('si la nota no tiene título propio, la nombra por el original', async () => {
+      mockPrisma.instagramPost.update.mockResolvedValue({ id: 'p1', status: 'publishing', story: { ...noticia(), title: null } })
+      incompleto('CAPTION_NOT_ATTACHED')
+
+      await publishPost('p1', { esperar: true })
+
+      expect(mockNotify.notifyIncompleteInstagramPost).toHaveBeenCalledWith(
+        expect.objectContaining({ storyTitle: 'Lof Juan Currin enfrenta una nueva orden de desalojo' }),
+      )
+    })
+
+    it('que el aviso falle no lo convierte en fallido', async () => {
+      incompleto('CAPTION_NOT_ATTACHED')
+      mockNotify.notifyIncompleteInstagramPost.mockRejectedValue(new Error('brevo down'))
+
+      await expect(publishPost('p1', { esperar: true })).resolves.toMatchObject({ id: 'p1' })
+      expect(estadoFinal().status).toBe('published')
+    })
+
+    it('no espera al correo: aunque nunca vuelva, la publicación termina', async () => {
+      incompleto('CAPTION_NOT_ATTACHED')
+      mockNotify.notifyIncompleteInstagramPost.mockReturnValue(new Promise(() => {}))
+
+      await expect(publishPost('p1', { esperar: true })).resolves.toMatchObject({ id: 'p1' })
+    })
+
+    it('si salió completo no anota nada ni avisa', async () => {
+      await publishPost('p1', { esperar: true })
+
+      expect(estadoFinal().status).toBe('published')
+      expect(estadoFinal()).not.toHaveProperty('error')
+      expect(mockNotify.notifyIncompleteInstagramPost).not.toHaveBeenCalled()
+    })
   })
 })
 

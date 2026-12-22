@@ -158,7 +158,7 @@ The Semaphore utility is at `server/src/lib/semaphore.ts`.
 | `server/src/jobs/schedulerGuard.ts` | El candado: si este proceso puede programar jobs (producción, base local u opt-in) |
 | `server/src/jobs/handlers.ts` | Shared `JOB_HANDLERS` map (job name → handler function) |
 | `server/src/jobs/jobService.ts` | Service layer for job CRUD and manual triggering |
-| `server/src/lib/notify.ts` | Webhook and email for job failures (`notifyJobFailure`) and for channel alerts (`notifyChannelAlert`) |
+| `server/src/lib/notify.ts` | Webhook and email for job failures (`notifyJobFailure`) and for channel alerts (`notifyChannelAlert`); email only for an Instagram post that went out incomplete (`notifyIncompleteInstagramPost`, not a job failure: see `instagram.md`) |
 | `server/src/lib/channelAlert.ts` | `ChannelAlertError`, the fix text of each channel (`CHANNEL_FIX`) and `tokenRejected()` |
 | `server/src/jobs/crawlFeeds.ts` | RSS crawl job handler |
 | `server/src/jobs/preassessStories.ts` | Pre-assessment job handler |

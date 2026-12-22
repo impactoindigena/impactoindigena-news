@@ -16,7 +16,7 @@ const mockConfig = {
 }
 vi.mock('../config.js', () => ({ config: mockConfig }))
 
-const { notifyJobFailure, notifyChannelAlert } = await import('./notify.js')
+const { notifyJobFailure, notifyChannelAlert, notifyIncompleteInstagramPost } = await import('./notify.js')
 const { ChannelAlertError } = await import('./channelAlert.js')
 
 describe('notifyJobFailure — webhook', () => {
@@ -367,5 +367,120 @@ describe('notifyChannelAlert — aviso de que un canal no puede publicar', () =>
       }),
       { timeout: 5000, maxContentLength: 1 * 1024 * 1024 },
     )
+  })
+})
+
+// B49. Un post en vivo sin algo de lo que se mandó: Instagram sigue publicando, así
+// que no es un aviso de canal, y ningún job falló.
+describe('notifyIncompleteInstagramPost — un post que salió incompleto', () => {
+  const PERMALINK = 'https://www.instagram.com/p/DEhjQrAx0Zk/'
+
+  const sinTexto = (extra: Partial<Parameters<typeof notifyIncompleteInstagramPost>[0]> = {}) => ({
+    configIssue: 'CAPTION_NOT_ATTACHED',
+    storyTitle: 'Mapuches enfrentan desalojo',
+    permalink: PERMALINK,
+    caption: 'Primer párrafo.\n\nReporteó: Radio Kurruf\nhttps://impactoindigena.news/stories/x',
+    ...extra,
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    delete process.env.WEBHOOK_URL
+    mockConfig.alerts.failureEmail = 'alertas@test.cl'
+    mockSendTransactional.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    delete process.env.WEBHOOK_URL
+  })
+
+  it('sin el texto: el asunto dice qué pasó y qué hay que hacer', async () => {
+    await notifyIncompleteInstagramPost(sinTexto())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+    const arg = mockSendTransactional.mock.calls[0][0]
+    expect(arg.to).toBe('alertas@test.cl')
+    expect(arg.subject).toBe('🟠 Instagram publicó sin el texto: hay que agregarlo a mano — Impacto Indígena News')
+  })
+
+  it('el cuerpo trae la nota, el enlace al post, los pasos y lo que dijo Meta', async () => {
+    await notifyIncompleteInstagramPost(sinTexto())
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('Mapuches enfrentan desalojo')
+    expect(body).toContain(`<a href="${PERMALINK}">`)
+    expect(body).toContain('«Editar»')
+    expect(body).toContain('CAPTION_NOT_ATTACHED')
+  })
+
+  // Es lo que se copia y se pega: sin los saltos, el post quedaría en un párrafo.
+  it('el texto para pegar conserva sus saltos de línea', async () => {
+    await notifyIncompleteInstagramPost(sinTexto())
+
+    expect(mockSendTransactional.mock.calls[0][0].body)
+      .toContain('Primer párrafo.<br><br>Reporteó: Radio Kurruf<br>https://impactoindigena.news/stories/x')
+  })
+
+  it('si faltó otra cosa, pide revisarlo y no manda a pegar el texto', async () => {
+    await notifyIncompleteInstagramPost(sinTexto({ configIssue: 'USER_TAGGING_FAILURE' }))
+
+    const arg = mockSendTransactional.mock.calls[0][0]
+    expect(arg.subject).toBe('🟠 Instagram publicó un post incompleto: hay que revisarlo — Impacto Indígena News')
+    expect(arg.body).toContain('USER_TAGGING_FAILURE')
+    expect(arg.body).toContain(`<a href="${PERMALINK}">`)
+    expect(arg.body).not.toContain('Pega el texto')
+  })
+
+  it('sin enlace al post, manda al perfil', async () => {
+    await notifyIncompleteInstagramPost(sinTexto({ permalink: undefined }))
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('Abre el perfil de Instagram')
+    expect(body).not.toContain('<a href')
+  })
+
+  // Cada post se arregla por separado: el tope de uno al día es de los avisos de canal.
+  it('dos posts incompletos el mismo día son dos correos', async () => {
+    await notifyIncompleteInstagramPost(sinTexto())
+    await notifyIncompleteInstagramPost(sinTexto({ storyTitle: 'Otra nota' }))
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    expect(mockSendTransactional.mock.calls[1][0].body).toContain('Otra nota')
+  })
+
+  it('no sale por el webhook, que anuncia jobs fallidos', async () => {
+    process.env.WEBHOOK_URL = 'https://hooks.example.com/webhook'
+
+    await notifyIncompleteInstagramPost(sinTexto())
+
+    expect(mockAxiosPost).not.toHaveBeenCalled()
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin casilla configurada no manda nada, y no revienta', async () => {
+    mockConfig.alerts.failureEmail = ''
+
+    await expect(notifyIncompleteInstagramPost(sinTexto())).resolves.toBeUndefined()
+    expect(mockSendTransactional).not.toHaveBeenCalled()
+  })
+
+  it('no revienta si el envío falla', async () => {
+    mockSendTransactional.mockRejectedValue(new Error('brevo down'))
+
+    await expect(notifyIncompleteInstagramPost(sinTexto())).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['el título', { storyTitle: '<script>x</script>' }],
+    ['el título, si faltó otra cosa', { storyTitle: '<script>x</script>', configIssue: 'USER_TAGGING_FAILURE' }],
+    ['el texto', { caption: '<script>x</script>' }],
+    ['la respuesta de Meta', { configIssue: '<script>x</script>' }],
+    ['el enlace', { permalink: 'https://www.instagram.com/"><script>x</script>' }],
+  ])('escapa el HTML de %s', async (_campo, extra) => {
+    await notifyIncompleteInstagramPost(sinTexto(extra))
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('&lt;script&gt;')
+    expect(body).not.toContain('<script>')
   })
 })

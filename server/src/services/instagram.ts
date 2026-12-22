@@ -16,6 +16,7 @@ import { limpiarPost } from '../lib/personasSensibles.js'
 import { firmaDelOriginal } from '../lib/firmaDelOriginal.js'
 import { conAvisoDeIndependencia, sinAvisoDeIndependencia, textoDelAviso } from '../lib/avisoClientes.js'
 import { avisoParaPublicar } from './avisoClientes.js'
+import { notifyIncompleteInstagramPost } from '../lib/notify.js'
 const log = createLogger('instagram-service')
 
 const instagramCaptionSchema = z.object({
@@ -394,6 +395,13 @@ export async function publishPost(postId: string, opciones: PublishPostOptions =
 
 type ResultadoPublicacion = { ok: true } | { ok: false; error: string }
 
+/** Cómo se lee en el panel un post que quedó en vivo sin algo de lo que se mandó (B49). */
+function motivoDeIncompleto(configIssue: string): string {
+  return configIssue === 'CAPTION_NOT_ATTACHED'
+    ? 'Salió sin el texto. Se agrega a mano en Instagram: Opciones → Editar. (Meta: CAPTION_NOT_ATTACHED)'
+    : `Salió incompleto: Meta dejó fuera una parte de lo que se mandó. Hay que revisarlo en Instagram. (Meta: ${configIssue})`
+}
+
 /** Background worker: upload slides to Instagram and finalize the post status. */
 async function runPublish(postId: string, slideUrls: string[], caption: string): Promise<ResultadoPublicacion> {
   try {
@@ -402,17 +410,32 @@ async function runPublish(postId: string, slideUrls: string[], caption: string):
       ? await createCarouselPost(slideUrls, caption)
       : await createSingleImagePost(slideUrls[0], caption)
 
-    await prisma.instagramPost.update({
+    const { story } = await prisma.instagramPost.update({
       where: { id: postId },
       data: {
         status: 'published',
         instagramPostId: result.id,
         permalink: result.permalink,
         publishedAt: new Date(),
+        // Incompleto o no, está en vivo: queda publicado, para que nadie lo
+        // publique dos veces, y el motivo se ve en el panel.
+        ...(result.configIssue && { error: motivoDeIncompleto(result.configIssue) }),
       },
+      include: { story: { select: { title: true, sourceTitle: true } } },
     })
 
     log.info({ postId, instagramPostId: result.id, slideCount: slideUrls.length }, 'Instagram post published')
+
+    if (result.configIssue) {
+      // Sin esperar, y sin que un correo que falla cambie el resultado: el
+      // `catch` de abajo marcaría como fallido un post que está en vivo.
+      notifyIncompleteInstagramPost({
+        configIssue: result.configIssue,
+        storyTitle: story.title ?? story.sourceTitle,
+        permalink: result.permalink,
+        caption,
+      }).catch((err) => log.error({ err, postId }, 'could not send the incomplete Instagram post alert'))
+    }
     return { ok: true }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : 'Unknown error'

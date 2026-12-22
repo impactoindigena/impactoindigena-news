@@ -262,6 +262,26 @@ export async function verifyAccessToken(): Promise<string> {
 export interface CreatePostResult {
   id: string
   permalink?: string
+  /** Lo que Meta dejó fuera de un post que sí publicó. Ausente: salió completo. */
+  configIssue?: string
+}
+
+/**
+ * Lee si Meta publicó el post incompleto (B49).
+ *
+ * Desde el 28-sep-2026 `media_publish` puede responder con éxito y agregar
+ * `config_issue`: `CAPTION_NOT_ATTACHED` (salió sin el texto) o
+ * `USER_TAGGING_FAILURE` (sin las etiquetas). Meta lo define como éxito parcial,
+ * algo por conciliar y no un error, y por eso acá no se lanza: el post está en
+ * vivo, y dejarlo como fallido haría que el panel ofreciera publicarlo otra vez.
+ */
+function readConfigIssue(postId: string, data: { config_issue?: unknown }): string | undefined {
+  const { config_issue: issue } = data
+  if (!issue) return undefined
+  // Los valores documentados son texto; si llegara otra cosa, se conserva igual.
+  const configIssue = typeof issue === 'string' ? issue : JSON.stringify(issue)
+  log.warn({ postId, configIssue }, 'Instagram published the post but left part of it out')
+  return configIssue
 }
 
 /**
@@ -408,8 +428,9 @@ export async function createCarouselPost(
 
       const postId = publishData.id
       log.info({ postId }, 'Instagram carousel published')
+      const configIssue = readConfigIssue(postId, publishData)
 
-      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken) }
+      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken), configIssue }
     },
     { retries: 2, baseDelayMs: 3000 },
   )
@@ -517,7 +538,7 @@ export async function createSingleImagePost(
         access_token: accessToken,
       })
       const publishRes = await fetch(`${baseUrl}/${userId}/media_publish?${publishParams}`, { method: 'POST' })
-      const publishData = await publishRes.json() as { id?: string; error?: unknown }
+      const publishData = await publishRes.json() as { id?: string; config_issue?: unknown; error?: unknown }
 
       if (!publishRes.ok || publishData.error) {
         throwGraphError('Failed to publish post', publishData)
@@ -525,8 +546,9 @@ export async function createSingleImagePost(
 
       const postId = publishData.id!
       log.info({ postId }, 'Instagram single-image post published')
+      const configIssue = readConfigIssue(postId, publishData)
 
-      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken) }
+      return { id: postId, permalink: await readPermalink(baseUrl, postId, accessToken), configIssue }
     },
     { retries: 2, baseDelayMs: 3000 },
   )

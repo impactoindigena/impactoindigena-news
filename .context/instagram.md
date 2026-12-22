@@ -134,11 +134,18 @@ The Graph API requires a **3-step publish flow** with deliberate delays:
 
 **After either flow (11B31, 13-dic-2026):** `readPermalink()` does `GET /{postId}?fields=permalink` and keeps the real link (`https://www.instagram.com/p/<shortcode>/`). Until then the permalink was built from the numeric id, and Instagram identifies its posts by a different short code, so «Ver en Instagram» probably did not open the post (not checkable without a session). The read **never throws**: it runs after `media_publish`, when the post is already live, and an error `withRetry` retries (a network cut) would redo the whole pipeline and publish the carousel twice. On any failure, or if the value is not an `https` link to `instagram.com`, it logs a warning and keeps the old link built from the numeric id, because the panel reads «has a permalink» as «published» (`StoryEditForm`). The `permalink` of posts already published before this change stays the old, possibly wrong, link; nothing rewrites them.
 
+**Partial success (B49, 22-dic-2026):** since 28-sep-2026 `media_publish` can answer with success and still say, in `config_issue`, that part of the request was dropped: `CAPTION_NOT_ATTACHED` (live without its text; Meta says it happens most often when the caption fails an integrity check) or `USER_TAGGING_FAILURE`. It applies to every API version and the field is omitted when nothing is missing. Meta defines it as a signal to reconcile, not as an error, so `readConfigIssue()` returns it as `configIssue` and **does not throw**: the post is live, and a `failed` status would make the panel offer to publish it again. The service leaves the post `published`, writes the reason and the fix in `error` (the panel shows it under the caption) and sends `notifyIncompleteInstagramPost()` (`lib/notify.ts`): an orange email with the link, the steps and the exact text to paste. The email is not awaited and its failure changes nothing.
+
+- **What is lost without the text** is the comment and the link to the story. The slides still name the outlet, and the closing one carries the AI line and the independence notice.
+- **The fix is by hand** (in the post: Opciones → Editar). On a published post the API only turns comments on or off (`POST /{ig-media-id}`), so the server cannot add the text itself. Nothing clears `error` afterwards.
+- **How often:** on 22-dic-2026 the 9 posts published since 18-dic were read one by one on the public profile and all had their full text.
+- **Not covered:** `agenda_weekly_digest` also publishes through `createSingleImagePost()` and would only leave the warning in the log (the job is disabled in the seed). `caption_add_on_attachment_status`, the other field of that response, is about polls and comment prompts, which we do not request.
+
 **Base URL:** `https://graph.instagram.com/v27.0`. `instagram.ts` does not spell the version out: it takes it from `META_GRAPH_VERSION`, see [Graph API version](#graph-api-version).
 
 **Retry:** `withRetry({ retries: 2, baseDelayMs: 3000 })` wraps the full pipeline.
 
-On success: `InstagramPost.status → 'published'`, `instagramPostId`, `permalink`, `publishedAt` set.
+On success: `InstagramPost.status → 'published'`, `instagramPostId`, `permalink`, `publishedAt` set. If it went out incomplete, `error` too (see «Partial success»).
 On failure: `InstagramPost.status → 'failed'`, `error` field set with the raw error message.
 
 ## Graph API version
@@ -185,7 +192,7 @@ Key fields:
 | `publishedAt` | Timestamp of successful publish |
 | `likeCount` / `commentCount` | Engagement metrics (updated by cron) |
 | `metricsUpdatedAt` | Last metrics poll timestamp |
-| `error` | Error message if status is `failed` |
+| `error` | Error message if status is `failed`; on a `published` post, what Meta left out and how to fix it (B49) |
 
 ## Admin API Endpoints
 
@@ -236,6 +243,8 @@ DELETE FROM social_tokens WHERE provider = 'instagram';
 It happened twice. In July 2026 the token expired on 18-Jul and posting stayed broken for 12 days with no alert, because `updateMetrics()` swallowed the per-post error and the job kept reporting success; the refresh job and the typed auth error that aborts the loop closed those two gaps. In December 2026 Meta invalidated it before its date and the refresh job did not notice, because it only read the date; the daily question to Meta closes that one.
 
 **R2 image URLs not accessible:** The Graph API fetches images from the provided URLs at publish time. If R2 public bucket access is misconfigured or the URL is not publicly reachable, carousel item creation fails with "Failed to create carousel item". Verify R2 bucket is public and `R2_PUBLIC_URL` is correct.
+
+**A post is live without its text:** Meta published it with `config_issue: CAPTION_NOT_ATTACHED`. The email «🟠 Instagram publicó sin el texto: hay que agregarlo a mano» brings the whole text to paste; the post's row in the panel only shows the reason and the first two lines. See «Partial success» above.
 
 **Carousel processing delay:** The Graph API sometimes needs extra time to process carousel items. If publishing fails immediately after container creation, the `withRetry` wrapper will retry with 3-second delays.
 

@@ -404,6 +404,24 @@ rule InstagramPublishesInBackground {
     -- panel later contradicts. The admin panel still returns at once.
 }
 
+-- Meta can publish a post and leave part of the request out: its text, or
+-- the user tags. It says so in the publish response, which is a success
+-- (since 2026-09-28; read here since 2026-12-22). The post is live, so it is
+-- never `failed`: that status would offer to publish it a second time.
+rule InstagramPublishesIncomplete {
+    when: InstagramPublishSucceeds(post, left_out)
+    requires: left_out != null
+
+    ensures: post.status = published
+    ensures: post.error = reason_and_fix(left_out)
+    ensures: NotifyIncompletePost(post, left_out)
+    -- One notice per post, with the text to paste when that is what is
+    -- missing: only a person can add it, the platform does not let the API
+    -- edit a published post. It is not a channel alert (the channel still
+    -- publishes) and it never changes the outcome: if the notice cannot be
+    -- sent, the post stays published and the reason stays on it.
+}
+
 -- ─── Duplicate Prevention ──────────────────────────────────────────
 -- Invariant: at most one SocialPost per (story, channel).
 -- Enforced by database unique constraint on story_id per table,

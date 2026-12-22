@@ -210,14 +210,15 @@ describe('permalink real de un post recién publicado', () => {
   const RESPALDO = `https://www.instagram.com/p/${POST_ID}/`
 
   // Simula la Graph API de punta a punta. `permalink` decide qué pasa al pedir
-  // `fields=permalink`; todo lo demás responde como una publicación exitosa.
-  function stubGraph(permalink: () => Promise<unknown>) {
+  // `fields=permalink` y `publicacion` es lo que contesta `media_publish`; todo lo
+  // demás responde como una publicación exitosa.
+  function stubGraph(permalink: () => Promise<unknown>, publicacion: Record<string, unknown> = { id: POST_ID }) {
     const llamadas: string[] = []
     const fetchMock = vi.fn(async (input: unknown, init?: { method?: string }) => {
       const url = String(input)
       llamadas.push(`${init?.method ?? 'GET'} ${url}`)
       if (url.includes('fields=permalink')) return permalink()
-      if (url.includes('/media_publish')) return { ok: true, json: async () => ({ id: POST_ID }) }
+      if (url.includes('/media_publish')) return { ok: true, json: async () => publicacion }
       return { ok: true, json: async () => ({ id: 'contenedor-1' }) }
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -307,6 +308,56 @@ describe('permalink real de un post recién publicado', () => {
     await vi.runAllTimersAsync()
 
     expect(await promesa).toEqual({ id: POST_ID, permalink: REAL_PERMALINK })
+  })
+
+  // B49. Desde el 28-sep-2026 `media_publish` puede contestar con éxito y decir en
+  // `config_issue` que dejó algo fuera. El código leía solo el `id`, así que un
+  // carrusel sin su texto quedaba como publicado sin que nadie lo supiera.
+  describe('si Meta lo publicó incompleto (config_issue)', () => {
+    const permalinkReal = async () => ({ ok: true, json: async () => ({ permalink: REAL_PERMALINK }) })
+
+    // No lanza: el post está en vivo. Un error lo dejaría como fallido, el panel
+    // ofrecería publicarlo de nuevo y saldría dos veces.
+    it('el carrusel queda publicado, con su id y su enlace, y dice qué faltó', async () => {
+      const { llamadas } = stubGraph(permalinkReal, { id: POST_ID, config_issue: 'CAPTION_NOT_ATTACHED' })
+
+      expect(await publicarCarrusel()).toEqual({
+        r: { id: POST_ID, permalink: REAL_PERMALINK, configIssue: 'CAPTION_NOT_ATTACHED' },
+      })
+      expect(publicaciones(llamadas)).toBe(1)
+    })
+
+    it('la imagen sencilla también lo dice', async () => {
+      const { llamadas } = stubGraph(permalinkReal, { id: POST_ID, config_issue: 'USER_TAGGING_FAILURE' })
+      vi.useFakeTimers()
+
+      const promesa = createSingleImagePost('https://r2.test/a.jpg', 'pie')
+      await vi.runAllTimersAsync()
+
+      expect(await promesa).toEqual({ id: POST_ID, permalink: REAL_PERMALINK, configIssue: 'USER_TAGGING_FAILURE' })
+      expect(publicaciones(llamadas)).toBe(1)
+    })
+
+    // Meta omite el campo cuando no hay nada que informar.
+    it.each([
+      ['sin el campo', { id: POST_ID }],
+      ['con el campo en null', { id: POST_ID, config_issue: null }],
+      ['con el campo vacío', { id: POST_ID, config_issue: '' }],
+    ])('salió completo: %s', async (_caso, publicacion) => {
+      stubGraph(permalinkReal, publicacion)
+
+      const { r } = (await publicarCarrusel()) as { r: { configIssue?: string } }
+
+      expect(r.configIssue).toBeUndefined()
+    })
+
+    it('un valor que no sea texto se conserva en vez de perderse', async () => {
+      stubGraph(permalinkReal, { id: POST_ID, config_issue: ['CAPTION_NOT_ATTACHED', 'USER_TAGGING_FAILURE'] })
+
+      const { r } = (await publicarCarrusel()) as { r: { configIssue?: string } }
+
+      expect(r.configIssue).toBe('["CAPTION_NOT_ATTACHED","USER_TAGGING_FAILURE"]')
+    })
   })
 })
 

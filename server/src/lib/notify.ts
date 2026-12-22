@@ -181,6 +181,89 @@ async function sendChannelEmail(jobName: string, alert: ChannelAlertError): Prom
   }
 }
 
+/** Un post de Instagram que quedó en vivo sin algo de lo que se mandó a publicar. */
+export interface IncompleteInstagramPost {
+  /** Lo que respondió Meta, tal cual (`CAPTION_NOT_ATTACHED`). */
+  configIssue: string
+  storyTitle: string
+  permalink?: string
+  /** El texto que se mandó: con la atribución, los avisos y la línea de IA. */
+  caption: string
+}
+
+/**
+ * Aviso de que un post salió incompleto (B49). El caso que importa es el post sin
+ * su texto. Las láminas siguen nombrando al medio y declarando el uso de IA, pero
+ * se pierden el comentario y el enlace a la nota, y solo una persona puede
+ * reponerlos: la API de Meta, sobre un post ya publicado, solo abre o cierra los
+ * comentarios (`POST /{ig-media-id}`, leído el 22-dic-2026).
+ *
+ * No es un aviso de canal: Instagram sigue publicando. Va en naranjo, para que el
+ * rojo siga queriendo decir «este canal está cortado», y sin el tope de uno al
+ * día, porque cada post se arregla por separado. Solo por correo: el webhook dice
+ * «Job failed», y acá ningún job falló.
+ */
+export async function notifyIncompleteInstagramPost(post: IncompleteInstagramPost): Promise<void> {
+  const to = config.alerts.failureEmail
+  if (!to) {
+    log.error(
+      { configIssue: post.configIssue, permalink: post.permalink },
+      'ALERT_EMAIL no esta configurada: el aviso de post incompleto NO se envio a nadie',
+    )
+    return
+  }
+
+  const sinTexto = post.configIssue === 'CAPTION_NOT_ATTACHED'
+  const headline = sinTexto ? 'Instagram publicó sin el texto' : 'Instagram publicó un post incompleto'
+  const action = sinTexto ? 'hay que agregarlo a mano' : 'hay que revisarlo'
+  const link = post.permalink
+    ? `<a href="${escapeHtml(post.permalink)}">${escapeHtml(post.permalink)}</a>`
+    : 'el perfil de Instagram'
+  const howTo = sinTexto
+    ? `
+          <p style="color: #1C1917; font-size: 15px; margin: 0 0 16px;">
+            El post de «${escapeHtml(post.storyTitle)}» está en vivo, pero sin su texto. Las láminas sí nombran al medio
+            y declaran el uso de IA: lo que falta es el comentario y el enlace a la nota.
+          </p>
+          <ol style="color: #1C1917; font-size: 15px; margin: 0 0 16px; padding-left: 20px;">
+            <li>Abre ${link}.</li>
+            <li>Toca «Opciones», arriba a la derecha, y luego «Editar».</li>
+            <li>Pega el texto de abajo y toca «Listo».</li>
+          </ol>
+          <p style="color: #44403C; font-size: 14px; margin: 0 0 16px;">
+            Según Meta, pasa sobre todo cuando el texto no supera su revisión de integridad.
+            Si a mano tampoco lo acepta, prueba con uno más corto.
+          </p>`
+    : `
+          <p style="color: #1C1917; font-size: 15px; margin: 0 0 16px;">
+            El post de «${escapeHtml(post.storyTitle)}» está en vivo, pero Meta dejó fuera una parte de lo que se mandó.
+            Revísalo en ${link}. Abajo va el texto que debía llevar.
+          </p>`
+
+  try {
+    await sendTransactional({
+      to,
+      subject: `🟠 ${headline}: ${action} — Impacto Indígena News`,
+      body: `
+        <div style="font-family: -apple-system, system-ui, sans-serif; max-width: 560px;">
+          <h2 style="color: #C8473A; margin: 0 0 8px;">${headline}</h2>${howTo}
+          <div style="background: #F5F5F4; padding: 12px; font-size: 14px; color: #1C1917; margin: 0 0 16px;">${escapeHtml(post.caption).replace(/\n/g, '<br>')}</div>
+          <table style="font-size: 14px; color: #44403C; border-collapse: collapse;">
+            <tr><td style="padding: 4px 12px 4px 0; color: #78716C;">Respuesta de Meta</td><td><code>${escapeHtml(post.configIssue)}</code></td></tr>
+            <tr><td style="padding: 4px 12px 4px 0; color: #78716C;">Hora (UTC)</td><td>${new Date().toISOString()}</td></tr>
+          </table>
+        </div>
+      `.trim(),
+    })
+    log.info({ configIssue: post.configIssue, permalink: post.permalink }, 'incomplete Instagram post email sent')
+  } catch (err) {
+    log.error(
+      { err, configIssue: post.configIssue, permalink: post.permalink },
+      'failed to send the incomplete Instagram post email: nobody was told, the reason stays on the post',
+    )
+  }
+}
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
