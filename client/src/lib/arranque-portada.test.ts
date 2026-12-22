@@ -1,5 +1,11 @@
-import { describe, it, expect, vi } from 'vitest'
-import { datosDePortadaAntesDeMontar, CLAVE_DATOS_PORTADA } from './arranque-portada'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  datosDePortadaAntesDeMontar,
+  esperarAntesDeMontar,
+  CLAVE_DATOS_PORTADA,
+  SELECTOR_FOTO_PRINCIPAL,
+  TOPE_FOTO_MS,
+} from './arranque-portada'
 
 const SNAPSHOT = { issues: [], storiesByIssue: { x: { uplifting: [], calm: [], negative: [] } }, activeCases: [] }
 
@@ -30,6 +36,16 @@ describe('datosDePortadaAntesDeMontar', () => {
     expect(ok).toBe(true)
     expect(fetchFn).not.toHaveBeenCalled()
     expect(qc.setQueryData).toHaveBeenCalledWith(CLAVE_DATOS_PORTADA, SNAPSHOT)
+  })
+
+  it('cuando pide los datos por su cuenta, deja la petición a la vista de preload-hero.js', async () => {
+    // Ese archivo va con `async` y a veces corre DESPUÉS del bundle: sin esto
+    // pedía `homepage.json` otra vez (dos de seis informes de PageSpeed, 22-dic-2026).
+    const compartir = vi.fn()
+    const fetchFn = vi.fn(async () => ({ ok: true, json: async () => SNAPSHOT })) as unknown as typeof fetch
+    await datosDePortadaAntesDeMontar({ pathname: '/', root: rootPrerenderizado(), snapshotUrl: 'https://r2/homepage.json', queryClient: cliente(), fetchFn, compartir })
+    expect(compartir).toHaveBeenCalledTimes(1)
+    expect(await compartir.mock.calls[0][0]).toEqual(SNAPSHOT)
   })
 
   it('fuera de la portada no espera nada', async () => {
@@ -74,5 +90,162 @@ describe('datosDePortadaAntesDeMontar', () => {
 
   it('la clave es la misma que usa useHomepageData, o la siembra no serviria', () => {
     expect([...CLAVE_DATOS_PORTADA]).toEqual(['homepage-data'])
+  })
+})
+
+/**
+ * La carrera que esto evita, medida en seis informes de PageSpeed del 22-dic-2026:
+ * la foto principal ya había bajado, React arrancaba entre el primer pintado y el
+ * de la foto, y la foto salía recién cuando él terminaba, hasta 432 ms tarde.
+ */
+describe('esperarAntesDeMontar: la foto principal se pinta antes de que React rehaga la portada', () => {
+  /** Una foto en el estado que se pida: jsdom no descarga imágenes ni tiene `decode()`. */
+  function portadaConFoto(estado: 'bajada' | 'bajando' | 'rota') {
+    const root = rootPrerenderizado()
+    const img = document.createElement('img')
+    img.setAttribute('fetchpriority', 'high')
+    let llega = () => {}
+    let falla = () => {}
+    const lista = new Promise<void>((si, no) => { llega = si; falla = () => no(new Error('EncodingError')) })
+    if (estado === 'bajada') llega()
+    if (estado === 'rota') falla()
+    lista.catch(() => {})
+    img.decode = () => lista
+    root.querySelector('main')!.prepend(img)
+    return { root, img, llega, falla }
+  }
+
+  /** Arranca la espera y deja a la prueba el control de los cuadros de pantalla. */
+  function arrancar(root: HTMLElement, extra: Partial<Parameters<typeof esperarAntesDeMontar>[0]> = {}) {
+    const cola: (() => void)[] = []
+    const queryClient = cliente()
+    const s = { monto: false, queryClient, cuadro: async () => { cola.splice(0).forEach((cb) => cb()); await vi.advanceTimersByTimeAsync(0) } }
+    void esperarAntesDeMontar({
+      pathname: '/', root, snapshotUrl: 'https://r2/homepage.json', queryClient,
+      snapshotPendiente: Promise.resolve(SNAPSHOT), cuadro: (cb) => { cola.push(cb) }, ...extra,
+    }).then(() => { s.monto = true })
+    return s
+  }
+
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+  it('con la foto ya bajada espera los dos cuadros en que se pinta, y monta con los datos', async () => {
+    const s = arrancar(portadaConFoto('bajada').root)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.monto).toBe(false)
+    await s.cuadro()
+    expect(s.monto).toBe(false)
+    await s.cuadro()
+    expect(s.monto).toBe(true)
+    expect(s.queryClient.setQueryData).toHaveBeenCalledWith(CLAVE_DATOS_PORTADA, SNAPSHOT)
+  })
+
+  it('con la foto todavía bajando espera a que llegue y se pinte', async () => {
+    const foto = portadaConFoto('bajando')
+    const s = arrancar(foto.root)
+    await s.cuadro(); await s.cuadro(); await s.cuadro()
+    expect(s.monto).toBe(false)
+    foto.llega()
+    await vi.advanceTimersByTimeAsync(0)
+    await s.cuadro()
+    expect(s.monto).toBe(false)
+    await s.cuadro()
+    expect(s.monto).toBe(true)
+  })
+
+  it('si la foto no llega dentro del tope, monta igual', async () => {
+    const s = arrancar(portadaConFoto('bajando').root)
+    await vi.advanceTimersByTimeAsync(TOPE_FOTO_MS - 1)
+    expect(s.monto).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(s.monto).toBe(true)
+  })
+
+  it('si el navegador no entrega cuadros, el tope monta igual', async () => {
+    const s = arrancar(portadaConFoto('bajada').root, { cuadro: () => {} })
+    await vi.advanceTimersByTimeAsync(TOPE_FOTO_MS)
+    expect(s.monto).toBe(true)
+  })
+
+  it('el tope de la foto corre desde que llegan los datos, no desde el arranque', async () => {
+    // Los datos y la foto salen del mismo servidor y pesan parecido: llegan casi
+    // juntos. Contado desde el arranque, el tope vencería justo antes de la carrera.
+    const foto = portadaConFoto('bajando')
+    const datos = new Promise((r) => { setTimeout(() => r(SNAPSHOT), TOPE_FOTO_MS * 3) })
+    const s = arrancar(foto.root, { snapshotPendiente: datos })
+    await vi.advanceTimersByTimeAsync(TOPE_FOTO_MS * 3 + 50)
+    expect(s.monto).toBe(false)
+    foto.llega()
+    await vi.advanceTimersByTimeAsync(0)
+    await s.cuadro(); await s.cuadro()
+    expect(s.monto).toBe(true)
+  })
+
+  it('si la foto se pintó mientras llegaban los datos, no agrega ni un cuadro', async () => {
+    const datos = new Promise((r) => { setTimeout(() => r(SNAPSHOT), 100) })
+    const s = arrancar(portadaConFoto('bajada').root, { snapshotPendiente: datos })
+    await vi.advanceTimersByTimeAsync(0)
+    await s.cuadro(); await s.cuadro()
+    expect(s.monto).toBe(false)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(s.monto).toBe(true)
+  })
+
+  it('con la foto rota no espera: ni si ya falló, ni si falla en el camino', async () => {
+    const yaRota = arrancar(portadaConFoto('rota').root)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(yaRota.monto).toBe(true)
+
+    const foto = portadaConFoto('bajando')
+    const s = arrancar(foto.root)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.monto).toBe(false)
+    foto.falla()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.monto).toBe(true)
+  })
+
+  it('sin foto, fuera de la portada, sin HTML prearmado o en un navegador sin decode() no espera', async () => {
+    const vacio = document.createElement('div')
+    const viejo = portadaConFoto('bajando')
+    Object.defineProperty(viejo.img, 'decode', { value: undefined })
+    for (const s of [
+      arrancar(rootPrerenderizado()),
+      arrancar(viejo.root),
+      arrancar(portadaConFoto('bajando').root, { pathname: '/stories/x' }),
+      arrancar(portadaConFoto('bajando').root, { snapshotUrl: '' }),
+      arrancar(vacio),
+    ]) {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(s.monto).toBe(true)
+    }
+  })
+
+  it('en una pestaña oculta no espera cuadros que no van a llegar', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const s = arrancar(portadaConFoto('bajada').root)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.monto).toBe(true)
+  })
+
+  it('usa los cuadros reales aunque main.tsx los cambie por un temporizador', async () => {
+    // Con `navigator.webdriver`, main.tsx reemplaza requestAnimationFrame por un
+    // setTimeout(0): lo necesita el prerender. Con ese, dos «cuadros» pasarían sin
+    // que se pinte nada, y esa marca la trae también el navegador que corre Lighthouse.
+    vi.useRealTimers()
+    const falso = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', falso)
+    await esperarAntesDeMontar({
+      pathname: '/', root: portadaConFoto('bajada').root, snapshotUrl: 'https://r2/homepage.json',
+      queryClient: cliente(), snapshotPendiente: Promise.resolve(SNAPSHOT), topeFotoMs: 5000,
+    })
+    vi.unstubAllGlobals()
+    expect(falso).not.toHaveBeenCalled()
+  })
+
+  it('la foto se busca por su prioridad alta', () => {
+    // Que HomePage pinte exactamente una así lo vigila pages/portada-compacta.test.tsx.
+    expect(portadaConFoto('bajada').root.querySelectorAll(SELECTOR_FOTO_PRINCIPAL)).toHaveLength(1)
   })
 })

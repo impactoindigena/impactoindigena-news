@@ -67,10 +67,14 @@
     }
 
     // La promesa queda en window para que `src/main.tsx` (arranque-portada.ts)
-    // la reutilice al sembrar React Query y no pida el snapshot dos veces.
-    var J = fetch(S).then(function (r) {
-      return r.json()
-    })
+    // la reutilice al sembrar React Query y no pida el snapshot dos veces. Y al
+    // reves: por el `async`, este archivo a veces llega despues del bundle, y
+    // entonces usa la que dejo el.
+    var J =
+      window.__snapshotPortada ||
+      fetch(S).then(function (r) {
+        return r.json()
+      })
     window.__snapshotPortada = J
     J.then(function (j) {
         var a = []

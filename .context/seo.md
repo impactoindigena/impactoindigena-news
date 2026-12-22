@@ -156,8 +156,8 @@ The fallback HTML still carries the homepage's `canonical` and content for non-J
 
 Azure left `/assets/*`, `/images/*`, `/.well-known/*` and root files by extension out of that fallback. The move to Cloudflare lost it: measured 21-dic, a chunk from the previous deploy answered **200 with the homepage inside** and the one-year `immutable` cache of `/assets/*`, and Cloudflare's edge stored it (`cf-cache-status: HIT`).
 
-- `client/public/assets/404.html` and `client/public/images/404.html`: Pages answers with the nearest `404.html` going up the path, status 404, and everything else keeps the SPA fallback.
-- **Never add `client/public/404.html`.** A root one turns SPA mode off and breaks every client route that is not prerendered. `cloudflare-config.test.ts` fails if it appears or if the other two go missing.
+- Every folder of `client/public/` has its own `404.html` (`assets`, `images` and, since 22-dic-2026, `fonts` and `illustrations`): Pages answers with the nearest one going up the path, status 404, and everything else keeps the SPA fallback. Without it, a missing font answered 200 with the homepage and the 30-day cache of `/fonts/*`. A new folder needs a copy; `cloudflare-config.test.ts` fails without it.
+- **Never add `client/public/404.html`.** A root one turns SPA mode off and breaks every client route that is not prerendered. `cloudflare-config.test.ts` fails if it appears.
 - `/.well-known/*` and `/llms.txt` are cut in `_middleware.ts`.
 - Not covered: invented files at the root (`/x.json`, `/x.png`) still get the homepage.
 - Pages replaces the cache header of any 404 with `no-store`, even under `/assets/*` (`wrangler pages dev`, 21-dic), so neither the browser nor the edge keeps it. A wrong answer already stored at the edge stays until it expires or the cache is purged.

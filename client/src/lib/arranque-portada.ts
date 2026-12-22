@@ -24,10 +24,35 @@ import type { QueryClient } from '@tanstack/react-query'
  * hook pide los datos como siempre. Fuera de la portada, o sin HTML
  * prerenderizado (el prerender mismo, las fichas que sirve el backend con el
  * root vacio, el desarrollo), no hace nada.
+ *
+ * Y DESPUÉS DE LOS DATOS, LA FOTO (`esperarAntesDeMontar`, 22-dic-2026). Con los
+ * datos ya en la mano React arrancaba justo entre el primer pintado y el de la
+ * foto principal: rehacer la portada le toma más de 100 ms de corrido, y la foto,
+ * que ya había bajado, esperaba a que terminara. En seis informes de PageSpeed
+ * del mismo día esa espera fue de 21 ms cuando los datos llegaron tarde y de 106
+ * a 432 ms en los otros cinco, y con ella variaba el puntaje, entre 83 y 93.
  */
 export const CLAVE_DATOS_PORTADA = ['homepage-data'] as const
 
 export const TOPE_SNAPSHOT_MS = 4000
+
+/** La foto grande del hero: la única que la portada pide con prioridad alta. */
+export const SELECTOR_FOTO_PRINCIPAL = 'img[fetchpriority="high"]'
+
+/**
+ * Lo que React espera por la foto, contado desde que están los datos. Es lo que
+ * él mismo tarda en rehacer la portada en un teléfono modesto: una foto que llega
+ * después de eso ya no choca con nada, y esperarla solo atrasaría los menús.
+ */
+export const TOPE_FOTO_MS = 300
+
+/**
+ * Los cuadros de pantalla de verdad. Se toman al cargar este módulo porque
+ * `main.tsx` los cambia por un temporizador cuando `navigator.webdriver` está
+ * puesto (lo necesita el prerender), y con ese pasan dos «cuadros» sin que se
+ * pinte nada. Esa marca la trae también el navegador con que se mide Lighthouse.
+ */
+const cuadroReal = window.requestAnimationFrame?.bind(window)
 
 interface Entorno {
   pathname: string
@@ -36,25 +61,67 @@ interface Entorno {
   queryClient: Pick<QueryClient, 'setQueryData'>
   /** La promesa que dejo `preload-hero.js`, si corrio antes. */
   snapshotPendiente?: Promise<unknown> | undefined
+  /** Si no había corrido: por aquí se le deja la petición hecha, para que no la repita. */
+  compartir?: (datos: Promise<unknown>) => void
   topeMs?: number
+  topeFotoMs?: number
   fetchFn?: typeof fetch
+  /** Avisa en el próximo cuadro de pantalla. Las pruebas ponen el suyo. */
+  cuadro?: (aviso: () => void) => void
+}
+
+/** La portada con HTML ya armado: el único lugar donde hay un pintado que cuidar. */
+function hayPortadaPintada(e: Entorno): e is Entorno & { root: HTMLElement } {
+  return e.pathname === '/' && !!e.snapshotUrl && !!e.root && e.root.childElementCount > 0
+}
+
+/**
+ * Se cumple cuando la foto principal del HTML ya se pintó, o de inmediato si no hay
+ * ninguna que esperar: portada sin foto, foto rota, navegador sin `decode()` o
+ * pestaña oculta, donde no se entregan cuadros.
+ *
+ * `decode()` espera la descarga y deja la foto descomprimida; después, en un cuadro
+ * se pinta y el siguiente confirma que ese terminó. Contar solo los dos cuadros no
+ * alcanzaba: con el equipo exigido, una de cada siete veces React ganaba igual.
+ */
+async function fotoPrincipalPintada(root: HTMLElement, cuadro: Entorno['cuadro'] = cuadroReal): Promise<void> {
+  const foto = root.querySelector<HTMLImageElement>(SELECTOR_FOTO_PRINCIPAL)
+  if (!foto?.decode || !cuadro || document.visibilityState === 'hidden') return
+  try {
+    await foto.decode()
+  } catch {
+    return
+  }
+  await new Promise<void>((lista) => cuadro(() => cuadro(() => lista())))
+}
+
+/**
+ * Todo lo que `main.tsx` espera antes de montar React en la portada: los datos y
+ * después, si hace falta, la foto. La foto se vigila desde el arranque, así que si
+ * se pinta mientras llegan los datos no agrega nada.
+ */
+export async function esperarAntesDeMontar(e: Entorno): Promise<void> {
+  if (!hayPortadaPintada(e)) return
+  const foto = fotoPrincipalPintada(e.root, e.cuadro)
+  await datosDePortadaAntesDeMontar(e)
+  await Promise.race([foto, new Promise((r) => setTimeout(r, e.topeFotoMs ?? TOPE_FOTO_MS))])
 }
 
 /** Devuelve true si sembro los datos; false si se monta sin ellos. */
 export async function datosDePortadaAntesDeMontar(e: Entorno): Promise<boolean> {
-  if (e.pathname !== '/' || !e.snapshotUrl) return false
-  if (!e.root || e.root.childElementCount === 0) return false
+  if (!hayPortadaPintada(e)) return false
 
   const tope = e.topeMs ?? TOPE_SNAPSHOT_MS
   const fetchFn = e.fetchFn ?? fetch
   let temporizador: ReturnType<typeof setTimeout> | undefined
 
-  const datos = (async () => {
-    if (e.snapshotPendiente) return e.snapshotPendiente
+  const pedir = async () => {
     const r = await fetchFn(e.snapshotUrl)
     if (!r.ok) throw new Error(`snapshot ${r.status}`)
     return r.json()
-  })()
+  }
+  const datos = e.snapshotPendiente ?? pedir()
+  if (!e.snapshotPendiente) e.compartir?.(datos)
   const vencimiento = new Promise<null>((resolver) => {
     temporizador = setTimeout(() => resolver(null), tope)
   })

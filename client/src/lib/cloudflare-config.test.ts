@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 /**
@@ -95,8 +95,12 @@ describe('_headers: aislamiento de origen', () => {
  * `/.well-known/*` y `/llms.txt` se cortan en la función (middleware-sondas.test.ts).
  */
 describe('Cloudflare Pages: un archivo que no existe responde 404, no la portada', () => {
-  it.each(['assets', 'images'])('/%s tiene su propio 404.html', (carpeta) => {
-    expect(existsSync(publico(`${carpeta}/404.html`))).toBe(true)
+  it('cada carpeta de archivos de public/ tiene su propio 404.html', () => {
+    // Todas, y no una lista escrita a mano: con la lista, /fonts y /illustrations
+    // quedaron fuera y siguieron respondiendo la portada con 200 hasta el 22-dic-2026.
+    const carpetas = readdirSync(publico('.'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+    expect(carpetas).toEqual(expect.arrayContaining(['assets', 'fonts', 'illustrations', 'images']))
+    expect(carpetas.filter((carpeta) => !existsSync(publico(`${carpeta}/404.html`)))).toEqual([])
   })
 
   it('no hay 404.html en la raíz: apagaría el SPA, y con él /admin y toda ruta sin prerender', () => {

@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { HelmetProvider } from 'react-helmet-async'
 import { QueryClientProvider, focusManager } from '@tanstack/react-query'
 import { queryClient } from './lib/query'
-import { datosDePortadaAntesDeMontar } from './lib/arranque-portada'
+import { esperarAntesDeMontar } from './lib/arranque-portada'
 import { HOMEPAGE_SNAPSHOT_URL } from './config'
 import { AuthProvider } from './lib/auth'
 import { instalarRecargaPorVersion } from './lib/recarga-por-version'
@@ -67,15 +67,21 @@ function montar(): void {
 
 // En la portada prerenderizada, React espera el snapshot (con tope) y arranca
 // con los datos ya en cache: asi no borra el hero que el HTML ya pinto para
-// poner un esqueleto, y el pintado prerenderizado cuenta como LCP. El porque,
-// con la traza que lo mide, en `lib/arranque-portada.ts`. En cualquier otra
-// ruta, o sin HTML prerenderizado, monta de inmediato como siempre.
-datosDePortadaAntesDeMontar({
+// poner un esqueleto, y el pintado prerenderizado cuenta como LCP. Y espera, con
+// un tope corto, a que la foto principal termine de pintarse. El porque, con las
+// trazas que lo miden, en `lib/arranque-portada.ts`. En cualquier otra ruta, o
+// sin HTML prerenderizado, monta de inmediato como siempre.
+//
+// `preload-hero.js` y este bundle se cargan en cualquier orden: el que llega
+// primero pide los datos y deja la promesa en window para el otro.
+const ventana = window as unknown as { __snapshotPortada?: Promise<unknown> }
+esperarAntesDeMontar({
   pathname: window.location.pathname,
   root: document.getElementById('root'),
   snapshotUrl: HOMEPAGE_SNAPSHOT_URL,
   queryClient,
-  snapshotPendiente: (window as unknown as { __snapshotPortada?: Promise<unknown> }).__snapshotPortada,
+  snapshotPendiente: ventana.__snapshotPortada,
+  compartir: (datos) => { ventana.__snapshotPortada = datos },
 }).finally(montar)
 
 // Signal to the prerenderer that rendering is complete. The old fixed 100ms

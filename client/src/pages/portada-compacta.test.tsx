@@ -19,7 +19,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import i18n from '../i18n'
 import HomePage from './HomePage'
 import { PositivityProvider } from '../contexts/PositivityContext'
-import { CLAVE_DATOS_PORTADA } from '../lib/arranque-portada'
+import { CLAVE_DATOS_PORTADA, SELECTOR_FOTO_PRINCIPAL } from '../lib/arranque-portada'
+import { pickHero, type StoryBuckets } from '../lib/mix-stories'
 import { ISSUE_ORDER } from '../lib/issue-order'
 import { compactarPortada } from '../../../server/src/lib/portada-compacta'
 
@@ -148,6 +149,16 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   localStorage.clear()
   await i18n.changeLanguage('es')
+})
+
+describe('la foto principal de la portada', () => {
+  it('es la única con prioridad alta: así la encuentra el arranque para esperar que se pinte', () => {
+    const caja = document.createElement('div')
+    caja.innerHTML = htmlDeLaPortada(completo, 50)
+    const fotos = caja.querySelectorAll(SELECTOR_FOTO_PRINCIPAL)
+    const destacada = pickHero(completo.storiesByIssue as unknown as Record<string, StoryBuckets>, 50)
+    expect([...fotos].map((f) => f.getAttribute('src'))).toEqual([destacada?.imageUrl])
+  })
 })
 
 describe('la portada pinta lo mismo con el snapshot compacto', () => {

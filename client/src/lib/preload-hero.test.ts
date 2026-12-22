@@ -68,9 +68,13 @@ const DATOS: Record<string, StoryBuckets> = {
   ),
 }
 
+/** Donde el script y el bundle se pasan la peticion de los datos. */
+const ventana = window as unknown as { __snapshotPortada?: Promise<unknown> }
+
 /** Corre el script real y devuelve el href que precargo, o null. */
 async function correrScript(positividadGuardada: string | null): Promise<string | null> {
   document.head.innerHTML = ''
+  delete ventana.__snapshotPortada
   sembrarPreloadDelSnapshot()
   if (positividadGuardada === null) localStorage.removeItem('ar-positivity')
   else localStorage.setItem('ar-positivity', positividadGuardada)
@@ -92,6 +96,7 @@ async function correrScript(positividadGuardada: string | null): Promise<string 
 describe('el script que precarga el hero de la portada', () => {
   beforeEach(() => {
     localStorage.clear()
+    delete ventana.__snapshotPortada
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -154,6 +159,26 @@ describe('el script que precarga el hero de la portada', () => {
     const link = document.head.querySelector('link[rel="preload"][as="image"]')
     expect(link?.hasAttribute('imagesrcset')).toBe(false)
     expect(link?.hasAttribute('imagesizes')).toBe(false)
+  })
+
+  it('deja su petición en window, para que el bundle no haga otra', async () => {
+    await correrScript('50')
+    expect(await ventana.__snapshotPortada).toEqual({ storiesByIssue: DATOS })
+  })
+
+  it('si el bundle corrió antes y ya pidió los datos, usa esa petición', async () => {
+    // El script va con `async`: en dos de seis informes de PageSpeed del
+    // 22-dic-2026 llegó después del bundle y `homepage.json` se bajó dos veces.
+    document.head.innerHTML = ''
+    sembrarPreloadDelSnapshot()
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f as never)
+    ventana.__snapshotPortada = Promise.resolve({ storiesByIssue: DATOS })
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function(scriptDelHero())()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(f).not.toHaveBeenCalled()
+    expect(document.head.querySelector('link[as="image"]')?.getAttribute('href')).toBe(pickHero(DATOS, 50)?.imageUrl)
   })
 
   it('sin el preload del snapshot en el head no hace nada, ni siquiera pide', async () => {
