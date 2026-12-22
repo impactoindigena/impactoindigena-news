@@ -30,6 +30,25 @@ describe('sondas de agentes en Cloudflare Pages', () => {
     expect(r.status).toBe(200)
   })
 
+  // `_headers` cubre lo estático y `_middleware.ts` lo que arman las funciones: si
+  // alguien cambia una cabecera en un solo lado, medio sitio queda con la vieja.
+  it('las cabeceras de seguridad son las mismas en _headers y en la función', async () => {
+    const bloque = readFileSync(path.resolve(__dirname, '../../public/_headers'), 'utf8').match(/^\/\*\n((?:  .+\n)+)/m)
+    expect(bloque, 'no se encontró el bloque /* en _headers').not.toBeNull()
+    const estaticas = Object.fromEntries(
+      bloque![1].trimEnd().split('\n').map((l) => {
+        const [nombre, ...valor] = l.trim().split(': ')
+        return [nombre.toLowerCase(), valor.join(': ')]
+      }),
+    )
+    const r = await onRequest(ctx('/llms.txt', new Response('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })))
+    const funcion = Object.fromEntries([...r.headers].filter(([nombre]) => nombre !== 'content-type'))
+    expect(funcion).toEqual(estaticas)
+    expect(estaticas['permissions-policy']).toContain('geolocation=()')
+    // ShareButtons usa las dos: apagarlas rompería compartir y copiar el enlace.
+    expect(estaticas['permissions-policy']).not.toMatch(/web-share|clipboard/)
+  })
+
   it('_routes.json manda esas rutas a la función', () => {
     const rutas = JSON.parse(readFileSync(path.resolve(__dirname, '../../public/_routes.json'), 'utf8'))
     expect(rutas.include).toEqual(expect.arrayContaining(['/.well-known/*', '/llms.txt']))

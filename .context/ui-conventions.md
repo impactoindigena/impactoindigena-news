@@ -64,9 +64,9 @@ All hardcoded static text (UI labels, headings, descriptions, error messages, to
 
 Use em dashes sparingly in user-facing copy. One per paragraph at most. Overuse is a tell for AI-generated text. Prefer commas, periods, or rewriting the sentence instead.
 
-## Security Headers (`staticwebapp.config.json`)
+## Security Headers (`_headers` and `_middleware.ts`)
 
-The frontend's headers live in `globalHeaders` in `client/public/staticwebapp.config.json`. The backend has its own set via helmet in `server/src/app.ts` — those only cover API responses, so the HTML needs its own.
+Since the move to Cloudflare Pages (24-nov-2026) the frontend's headers live in two places that must match: `client/public/_headers` (static files) and `CABECERAS_SEGURIDAD` in `client/functions/_middleware.ts` (whatever the Functions build: `/api/*`, `/stories/*`, sitemaps, feeds). `middleware-sondas.test.ts` fails if they differ. `client/public/staticwebapp.config.json` is the Azure original: it no longer serves production, only tests still read it. The backend has its own set via helmet in `server/src/app.ts` — those only cover API responses, so the HTML needs its own.
 
 **The CSP is calibrated against what the page actually loads.** Verified before setting it, and worth re-verifying if you add a third-party script, embed, or font host:
 
@@ -79,6 +79,8 @@ The frontend's headers live in `globalHeaders` in `client/public/staticwebapp.co
 | `connect-src 'self'` | `VITE_API_URL` is empty in production; the client calls `/api/*` on the same origin through the SWA proxy. **If the API ever moves to its own hostname, this must list it or every request breaks.** |
 | `frame-src 'self'` | Only same-origin iframes: the `/widgets` preview frames `/embed`. Was `'none'` until 2026-10-04, which left the preview blank. |
 | `frame-ancestors 'self'` | No other site may frame us, **except `/embed`**, which overrides the CSP with `frame-ancestors *` and clears `X-Frame-Options` via its own route rule in `staticwebapp.config.json` (with an explicit `rewrite`: route rules don't apply to `navigationFallback`). `swa-config.test.ts` keeps the two CSPs in sync. |
+
+`Permissions-Policy` turns off what the site does not use: camera, microphone, geolocation, payment and USB. Sharing (`navigator.share`) and copying links (`navigator.clipboard`) **are** used, so never add `web-share` or `clipboard-write` to it.
 
 `X-XSS-Protection: 0` is deliberate. The header is deprecated, and its filter can introduce vulnerabilities in old browsers; OWASP recommends disabling it and relying on CSP.
 

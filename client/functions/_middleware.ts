@@ -52,6 +52,9 @@ const CABECERAS_SEGURIDAD: Record<string, string> = {
   'X-XSS-Protection': '0',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Cross-Origin-Opener-Policy': 'same-origin',
+  // Lo que el sitio no usa, apagado. Compartir (`navigator.share`) y copiar al
+  // portapapeles SÍ se usan: no agregarlos a esta lista.
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 }
 
 /** Cabeceras del lector que no se pasan a la API: las rehace el reenvío o son de Cloudflare. */
