@@ -13,6 +13,9 @@ const META = {
 
 // Cifras: Censo 2024, INE, tabulado oficial «P2-Pueblos-indigenas.xlsx» (30-jun-2025),
 // hoja 1, fila País. La lista es la del art. 1° de la Ley 19.253 vigente.
+// Zona urbana: el Censo 2024 no la publica para pueblos indígenas. Sale de Casen 2024,
+// Ministerio de Desarrollo Social y Familia, tabulado «Resultados pueblos indígenas
+// Casen 2024», hoja 5: 81,0 % (error estándar 0,5). En 2006 era 69,4 %.
 const PUEBLOS = [
   {
     nombre: 'Mapuche',
@@ -291,10 +294,11 @@ export default function ChileHubPage() {
 
           <h3>¿Dónde vive la mayoría de los indígenas en Chile?</h3>
           <p>
-            Aunque la imagen más extendida es la de comunidades rurales, más del 60% de la
-            población indígena en Chile vive en zonas urbanas, especialmente en la Región
-            Metropolitana de Santiago. La migración campo-ciudad fue masiva durante el siglo XX
-            y continúa en el XXI.
+            Aunque la imagen más extendida es la de comunidades rurales, el 81% de la población
+            indígena en Chile vive en zonas urbanas, según la encuesta Casen 2024 del Ministerio
+            de Desarrollo Social y Familia. La región con más personas indígenas es la
+            Metropolitana: allí vive una de cada cuatro, según el Censo 2024. La migración
+            campo-ciudad fue masiva durante el siglo XX y continúa en el XXI.
           </p>
 
           <div className="mt-10 p-5 bg-neutral-50 rounded-lg border border-neutral-100">

@@ -67,6 +67,22 @@ describe('Pueblos reconocidos: lo publicado coincide con el art. 1° de la Ley 1
     }
   })
 
+  // Hasta el 21-dic-2026 la guia decia «mas del 60%», sin fuente. Ninguna medicion
+  // lo sostenia: en la serie Casen el minimo es 69,4 % (2006) y en 2024 es 81,0 %.
+  it('la poblacion urbana lleva su cifra y su fuente, no «mas del 60%»', () => {
+    render(
+      <HelmetProvider>
+        <MemoryRouter>
+          <ChileHubPage />
+        </MemoryRouter>
+      </HelmetProvider>,
+    )
+    const respuesta = screen.getByRole('heading', { name: '¿Dónde vive la mayoría de los indígenas en Chile?' })
+      .nextElementSibling?.textContent?.replace(/\s+/g, ' ') ?? ''
+    expect(respuesta).toContain('el 81% de la población indígena en Chile vive en zonas urbanas, según la encuesta Casen 2024')
+    expect(respuesta).not.toMatch(/60\s?%/)
+  })
+
   it('el mapa pinta los once pueblos de la ley y no un subgrupo como pueblo aparte', () => {
     const fuente = readFileSync(path.resolve(__dirname, '../components/MapWidget.tsx'), 'utf8')
     const bloque = fuente.match(/const PUEBLOS: PuebloData\[\] = \[([\s\S]*?)\n\]/)
