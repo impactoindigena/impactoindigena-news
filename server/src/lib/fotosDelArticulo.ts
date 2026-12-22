@@ -23,6 +23,11 @@ import * as cheerio from 'cheerio'
  *   medidores de audiencia, y los dominios conocidos de esos servicios.
  * - Un `width` o `height` declarado por debajo del mínimo (300 × 200): el
  *   tamaño real se vuelve a comprobar al rehospedar, cuando se decodifica.
+ * - La que va dentro de un enlace a OTRA página (B58, 22-dic-2026): es un
+ *   aviso, la franja de redes del medio o la miniatura de otra noticia. No
+ *   cuenta como otra página el enlace que solo la agranda (`enlazaAOtraPagina`).
+ * - La franja: más de `PROPORCION_MAXIMA` veces más ancha que alta. Igual que
+ *   el tamaño, se vuelve a medir al rehospedar.
  * - Repetidas: la misma ruta con otra cadena de consulta es la misma foto en
  *   otro tamaño (los CDN la ponen en `?w=`).
  * - La og:image, que ya va en la portada: se pasa en `excluir`.
@@ -31,6 +36,19 @@ import * as cheerio from 'cheerio'
 export const MAX_FOTOS_POR_ARTICULO = 6
 export const ANCHO_MINIMO_DECLARADO = 300
 export const ALTO_MINIMO_DECLARADO = 200
+
+/**
+ * Cuántas veces más ancha que alta puede ser una foto. Medido el 22-dic-2026
+ * sobre las 767 fotos de cuerpo publicadas: las cinco franjas de los propios
+ * medios («Síguenos en Google News», las redes del diario) van de 4,0 a 6,0; la
+ * imagen legítima más ancha, una panorámica, mide 2,88.
+ */
+export const PROPORCION_MAXIMA = 3.4
+
+/** ¿Es una franja (un cintillo, un aviso) y no una foto? */
+export function esFranja(ancho: number, alto: number): boolean {
+  return alto > 0 && ancho / alto > PROPORCION_MAXIMA
+}
 
 const EXTENSION_NO_FOTO = /\.(svg|gif|ico|bmp)(?:[?#]|$)/i
 
@@ -42,6 +60,8 @@ const RUTA_NO_FOTO = new RegExp(
     'doubleclick', 'googlesyndication', 'google-analytics', 'googletagmanager',
     'facebook\\.com/tr', 'scorecardresearch', 'quantserve', 'chartbeat', 'comscore',
     'wp-content/plugins', 'wp-includes', 'gstatic\\.com', 'rating', 'captcha',
+    // El retrato de quien firma, en los diarios que publican con Arc.
+    'author-service-images',
   ].join('|'),
   'i',
 )
@@ -62,6 +82,48 @@ function aUrl(candidata: string | undefined, base?: string): URL | null {
   } catch {
     return null
   }
+}
+
+const EXTENSION_DE_IMAGEN = /\.(jpe?g|png|webp|avif|gif|bmp|tiff?|heic)(?![a-z0-9])/i
+
+/** Servidores que entregan la imagen en grande sin extensión en la dirección. */
+const SERVIDOR_DE_IMAGENES = /(^|\.)(googleusercontent\.com|bp\.blogspot\.com|staticflickr\.com)$/i
+
+const sinWww = (host: string) => host.toLowerCase().replace(/^www\./, '')
+const sinBarraFinal = (ruta: string) => ruta.toLowerCase().replace(/\/+$/, '')
+
+/**
+ * ¿El enlace que envuelve la imagen lleva a otra página? Una foto de la nota va
+ * suelta o enlazada a sí misma en grande; un aviso va enlazado al avisador y la
+ * miniatura de otra noticia, a esa noticia.
+ *
+ * No es otra página: un archivo de imagen (la extensión puede venir en medio de
+ * la ruta o en la consulta), un servidor de imágenes, la misma nota y la página
+ * de adjunto que WordPress le arma a cada foto.
+ */
+export function enlazaAOtraPagina(href: string | undefined, imagen: URL, baseUrl: string): boolean {
+  const destino = aUrl(href, baseUrl)
+  if (!destino) return false
+  let nota: URL
+  try {
+    nota = new URL(baseUrl)
+  } catch {
+    return false
+  }
+  const host = sinWww(destino.host)
+  const hostDeLaNota = sinWww(nota.host)
+  const ruta = sinBarraFinal(destino.pathname)
+  const rutaDeLaNota = sinBarraFinal(nota.pathname)
+
+  if (EXTENSION_DE_IMAGEN.test(destino.pathname) || EXTENSION_DE_IMAGEN.test(destino.search)) return false
+  if (SERVIDOR_DE_IMAGENES.test(destino.hostname)) return false
+  if (host !== hostDeLaNota && host === sinWww(imagen.host)) return false
+  if (host === hostDeLaNota) {
+    if (ruta === rutaDeLaNota) return false
+    if (rutaDeLaNota && ruta.startsWith(`${rutaDeLaNota}/`)) return false
+    if (/\/attachment\//.test(`${ruta}/`) || destino.searchParams.has('attachment_id')) return false
+  }
+  return true
 }
 
 /** El candidato más grande de un `srcset` (por descriptor `w`, si lo trae). */
@@ -134,14 +196,16 @@ export function extraerFotosDelCuerpo(
     const ancho = dimensionDeclarada(attr('width'))
     const alto = dimensionDeclarada(attr('height'))
     if ((ancho !== null && ancho < ANCHO_MINIMO_DECLARADO) || (alto !== null && alto < ALTO_MINIMO_DECLARADO)) return
+    if (ancho !== null && alto !== null && esFranja(ancho, alto)) return
     // Readability ya pasa `data-src` a `src` en lo que entrega; el selector
     // del feed trabaja sobre el HTML crudo y los sitios con carga perezosa
     // dejan en `src` un píxel o nada.
     const src = aUrl(attr('src'), baseUrl)
     const candidata = src && !/^(data|blob):/i.test(attr('src') ?? '')
-      ? src.href
-      : aUrl(attr('data-src') ?? attr('data-lazy-src') ?? attr('data-original') ?? mayorDelSrcset(attr('srcset') ?? attr('data-srcset')), baseUrl)?.href
-    if (candidata) candidatas.push(candidata)
+      ? src
+      : aUrl(attr('data-src') ?? attr('data-lazy-src') ?? attr('data-original') ?? mayorDelSrcset(attr('srcset') ?? attr('data-srcset')), baseUrl)
+    if (!candidata || enlazaAOtraPagina($(el).closest('a').attr('href'), candidata, baseUrl)) return
+    candidatas.push(candidata.href)
   })
   return depurarFotos(candidatas, excluir)
 }

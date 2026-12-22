@@ -174,7 +174,7 @@ candado no lo ve. Lo revisa el editor.
 | `server/src/lib/storyCarouselGuards.ts` | Los candados |
 | `server/src/lib/storyCarouselRender.ts` | Las láminas, el PDF y el ZIP |
 | `server/src/lib/carouselGen.ts` | Lienzo, paleta, logo y pie compartidos con Instagram |
-| `server/src/lib/fotosDelArticulo.ts` | Captura y depura las `<img>` del cuerpo al extraer (iconos, píxeles, repetidas, la og:image fuera) |
+| `server/src/lib/fotosDelArticulo.ts` | Captura y depura las `<img>` del cuerpo al extraer (iconos, píxeles, repetidas, la og:image, avisos y miniaturas que enlazan a otra página, y franjas fuera) |
 | `server/src/lib/fotoDelMedio.ts` | Decide si una imagen es del medio (`oghero-`, `ogfoto-`, externa) o no (IA, `storycard-`); `FOTO_ANCHO_MINIMO` |
 | `server/src/lib/pareceLogo.ts` | Decide si la imagen principal es un logo; la usan la portada, el cierre y las historias |
 | `server/src/lib/extract-og-image.ts` | `fetchOgImage`: la og:image del artículo original, para la portada cuando la guardada no es del medio |
@@ -191,9 +191,10 @@ candado no lo ve. Lo revisa el editor.
   y el exceso vuelve como aviso `espacio`. **No bajar esos máximos para hacerle sitio a
   la foto**: subirían los rechazos de Instagram. Si se cambia el marco (`MARCO_MIN`,
   `MARCO_MAX`), volver a medir con láminas reales y mirar `fotosDibujadas` en el log.
-- **Qué se descarta como «no foto»** → `RUTA_NO_FOTO` y los mínimos en
-  `fotosDelArticulo.ts`, con test. El sesgo es hacia descartar: un ícono publicado con el
-  crédito del medio cuesta más que una lámina sin foto.
+- **Qué se descarta como «no foto»** → `RUTA_NO_FOTO`, los mínimos, `PROPORCION_MAXIMA` y
+  `enlazaAOtraPagina` en `fotosDelArticulo.ts`, con test. El sesgo es hacia descartar: un
+  ícono, un aviso o el retrato de otra persona con el crédito del medio cuesta más que una
+  lámina sin foto. Rige para lo que se extraiga desde ahora: no revisa lo ya guardado.
 - **Qué se considera logo** → `pareceLogo.ts` y su test. Los dos cortes y el ancho de la
   copia van juntos: si se mueve uno, volver a medir con imágenes reales.
 - **Instagram y LinkedIn** usan este mismo carrusel desde el 25-oct-2026 (decisión del

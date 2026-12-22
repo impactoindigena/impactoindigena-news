@@ -178,6 +178,21 @@ describe('rehostArticlePhoto — las fotos del cuerpo del artículo', () => {
     expect(mockS3Send).not.toHaveBeenCalled()
   })
 
+  it('una franja no se sube aunque sea ancha: es un cintillo o un aviso, no una foto (B58)', async () => {
+    mockSafeAxiosGet.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, data: pngDe(1024, 256) })
+
+    const url = await rehostArticlePhoto('https://source.example/siguenos-en-redes.png', 'story-1', 1)
+
+    expect(url).toBeNull()
+    expect(mockS3Send).not.toHaveBeenCalled()
+  })
+
+  it('una panorámica sí se sube', async () => {
+    mockSafeAxiosGet.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, data: pngDe(1600, 556) })
+
+    expect(await rehostArticlePhoto('https://source.example/panoramica.png', 'story-1', 3)).toBe('https://cdn.example/social/ogfoto-story-1-03.jpg')
+  })
+
   it('lo que no se puede decodificar no se sube', async () => {
     mockSafeAxiosGet.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/jpeg' }, data: Buffer.alloc(500, 1) })
 

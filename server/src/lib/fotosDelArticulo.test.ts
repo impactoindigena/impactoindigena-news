@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { extraerFotosDelCuerpo, depurarFotos, MAX_FOTOS_POR_ARTICULO } from './fotosDelArticulo.js'
+import { extraerFotosDelCuerpo, depurarFotos, esFranja, MAX_FOTOS_POR_ARTICULO, PROPORCION_MAXIMA } from './fotosDelArticulo.js'
 
 const BASE = 'https://www.ejemplo.cl/noticias/2026/10/29/plan-bosque.html'
 
@@ -102,6 +102,92 @@ describe('extraerFotosDelCuerpo (las <img> del cuerpo del artículo)', () => {
   it('sin HTML o sin imágenes devuelve vacío', () => {
     expect(extraerFotosDelCuerpo('', BASE)).toEqual([])
     expect(extraerFotosDelCuerpo('<p>Solo texto</p>', BASE)).toEqual([])
+  })
+})
+
+/** Una `<img>` dentro de un enlace, como la publica un medio. */
+const enlazada = (href: string, img: string, atributos = '') => `<a href="${href}"><img src="${img}" ${atributos}></a>`
+
+describe('la imagen que enlaza a otra página no es una foto de la nota (B58)', () => {
+  it('descarta avisos, canales, suplementos y miniaturas de otras noticias', () => {
+    const html = [
+      // Un aviso de tercero: el archivo se llama como cualquier foto.
+      enlazada('https://coopealianza.fi.cr/', '/wp-content/uploads/2026/09/LATERAL-1.webp'),
+      // El canal de WhatsApp del medio.
+      enlazada('https://whatsapp.com/channel/0029Va8KucvJpe8eFOl3En22', 'https://i0.wp.com/media.ejemplo.cl/PT-WHATSAPP.webp?resize=300%2C300'),
+      // El suplemento en PDF.
+      enlazada('/wp-content/uploads/2026/09/Suplemento.pdf', '/wp-content/uploads/2026/09/Portada-Suplemento.jpg'),
+      // Otra noticia del mismo medio: ahí iba el retrato de otra persona.
+      enlazada('https://www.ejemplo.cl/ciudad/2026/10/13/fallece-dirigenta.html', 'https://assets.ejemplo.cl/2026/10/Fotos-para-web-1-2.png'),
+      // La portada del medio y la ficha de quien firma.
+      enlazada('/', '/media/portada-del-dia.jpg'),
+      enlazada('https://ejemplo.cl/autor/redaccion/', '/media/quien-firma.jpg'),
+      '<figure><img src="/media/la-foto.jpg"></figure>',
+    ].join('')
+    expect(extraerFotosDelCuerpo(html, BASE)).toEqual(['https://www.ejemplo.cl/media/la-foto.jpg'])
+  })
+
+  it.each([
+    ['al archivo en grande', '/media/foto-grande.jpg'],
+    ['al archivo, con firma en la consulta', 'https://cdn.ejemplo.cl/resizer/v2/ABC.jpg?auth=f0ed4a5'],
+    ['al archivo, con la extensión en medio de la ruta', 'https://www.ejemplo.cl/dam/foto.jpg/jcr:content/renditions/original.img'],
+    ['al optimizador, con el archivo en la consulta', '/_next/image?url=https%3A%2F%2Fcdn.ejemplo.cl%2Ffoto.webp&w=1200'],
+    ['a un servidor de imágenes sin extensión', 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsE'],
+    ['al mismo servidor que entrega la imagen', 'https://fotos.agencia.org/visor/8841'],
+    ['a la misma nota', 'https://ejemplo.cl/noticias/2026/10/29/plan-bosque.html/'],
+    ['a la página de adjunto, bajo la ruta de la nota', '/noticias/2026/10/29/plan-bosque.html/foto-1/'],
+    ['a la página de adjunto, por su nombre', '/plan-bosque/attachment/foto-1'],
+    ['a la página de adjunto, por su número', '/?attachment_id=8841'],
+    ['a un ancla', '#galeria'],
+    ['a ninguna parte', ''],
+    ['a un script', 'javascript:void(0)'],
+  ])('conserva la foto enlazada %s', (_caso, href) => {
+    const img = 'https://fotos.agencia.org/2026/10/reunion.jpg'
+    expect(extraerFotosDelCuerpo(enlazada(href, img), BASE)).toEqual([img])
+  })
+
+  it.each([
+    ['a la nota, sin la barra final', 'https://www.ejemplo.cl/2026/12/22/la-nota'],
+    ['a su página de adjunto', 'https://www.ejemplo.cl/2026/12/22/la-nota/foto-1/'],
+  ])('en una nota cuya dirección termina en barra, conserva la foto enlazada %s', (_caso, href) => {
+    const img = 'https://www.ejemplo.cl/media/reunion.jpg'
+    expect(extraerFotosDelCuerpo(enlazada(href, img), 'https://www.ejemplo.cl/2026/12/22/la-nota/')).toEqual([img])
+  })
+
+  it('mira el enlace aunque la imagen vaya anidada en figure o picture', () => {
+    const html = '<a href="https://otro.cl/oferta"><figure><picture><img src="/media/oferta.jpg"></picture></figure></a>'
+    expect(extraerFotosDelCuerpo(html, BASE)).toEqual([])
+  })
+
+  it('lo descartado no ocupa cupo: entran las fotos que siguen', () => {
+    const avisos = Array.from({ length: 6 }, (_, i) => enlazada('https://avisador.cl/', `/media/aviso-${i}.jpg`)).join('')
+    expect(extraerFotosDelCuerpo(`${avisos}<img src="/media/la-foto.jpg">`, BASE)).toEqual(['https://www.ejemplo.cl/media/la-foto.jpg'])
+  })
+})
+
+describe('la franja no es una foto (B58)', () => {
+  it('descarta el cintillo que declara sus medidas y conserva la panorámica', () => {
+    const html = `
+      <img src="/media/revisa-nuestras-redes.jpg" width="1024" height="256">
+      <img src="/media/panoramica.jpg" width="1200" height="417">
+      <img src="/media/vertical.jpg" width="600" height="1800">`
+    expect(extraerFotosDelCuerpo(html, BASE)).toEqual([
+      'https://www.ejemplo.cl/media/panoramica.jpg',
+      'https://www.ejemplo.cl/media/vertical.jpg',
+    ])
+  })
+
+  it('el corte es la proporción máxima, y sin alto no se decide', () => {
+    expect(esFranja(PROPORCION_MAXIMA * 1000, 1000)).toBe(false)
+    expect(esFranja(PROPORCION_MAXIMA * 1000 + 1, 1000)).toBe(true)
+    expect(esFranja(1200, 0)).toBe(false)
+  })
+
+  it('descarta el retrato de quien firma en los diarios que publican con Arc', () => {
+    const html = `
+      <img src="https://www.ejemplo.cl/resizer/v2/https%3A%2F%2Fauthor-service-images-prod-us-east-1.publishing.aws.arc.pub%2Fmedio%2Fabc.png?width=1200">
+      <img src="https://www.ejemplo.cl/resizer/v2/LAFOTO.jpg?width=1200">`
+    expect(extraerFotosDelCuerpo(html, BASE)).toEqual(['https://www.ejemplo.cl/resizer/v2/LAFOTO.jpg?width=1200'])
   })
 })
 

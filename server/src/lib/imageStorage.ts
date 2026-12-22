@@ -5,6 +5,7 @@ import { createLogger } from './logger.js'
 import { safeAxiosGet } from './safeHttp.js'
 import { normalizarDecodificada } from './imagen-normalizar.js'
 import { FOTO_ANCHO_MINIMO } from './fotoDelMedio.js'
+import { esFranja } from './fotosDelArticulo.js'
 
 const log = createLogger('image-storage')
 
@@ -147,7 +148,7 @@ export const FOTO_ARTICULO_ANCHO_MINIMO = FOTO_ANCHO_MINIMO
  * una fotografía de verdad (decodifica y mide), la normaliza como las demás
  * (JPEG, ≤ 1200 px) y la sube como `ogfoto-<storyId>-NN`. Devuelve la URL
  * pública, o null si no se pudo bajar, no se pudo decodificar, es demasiado
- * chica o no se pudo subir. Quien llama deja la fila sin `hostedUrl`.
+ * chica, es una franja (B58) o no se pudo subir. Quien llama deja la fila sin `hostedUrl`.
  */
 export async function rehostArticlePhoto(imageUrl: string, storyId: string, position: number): Promise<string | null> {
   const dl = await downloadExternalImage(imageUrl)
@@ -159,6 +160,10 @@ export async function rehostArticlePhoto(imageUrl: string, storyId: string, posi
   }
   if (img.width < FOTO_ARTICULO_ANCHO_MINIMO) {
     log.info({ imageUrl, storyId, position, width: img.width }, 'foto del artículo: demasiado chica, no se sube')
+    return null
+  }
+  if (esFranja(img.width, img.height)) {
+    log.info({ imageUrl, storyId, position, width: img.width, height: img.height }, 'foto del artículo: es una franja, no se sube')
     return null
   }
   const nn = String(position).padStart(2, '0')
