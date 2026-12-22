@@ -8,17 +8,12 @@ import {
   InstagramAuthError,
   InstagramTokenTooYoungError,
 } from '../lib/instagram.js'
+import { ChannelAlertError, CHANNEL_FIX, tokenRejected } from '../lib/channelAlert.js'
 
 const log = createLogger('instagram_refresh_token')
 
-/**
- * Cómo se repone un token muerto. Va en el correo de alerta, así que lleva la
- * receta completa: sin borrar la fila, el valor muerto de la base le sigue
- * ganando al nuevo y el canal no revive (`.context/instagram.md`, «Common Issues»).
- */
-const COMO_REPONERLO =
-  'Para reponerlo: generar un token largo nuevo en la consola de Meta, ponerlo en INSTAGRAM_ACCESS_TOKEN, ' +
-  "borrar la fila de social_tokens con provider = 'instagram' y reiniciar el servidor."
+/** Cómo se repone un token muerto. Va en el correo de alerta, con la receta completa. */
+const COMO_REPONERLO = CHANNEL_FIX.Instagram.howTo
 
 /**
  * Mantiene vivo el token largo de Instagram y comprueba a diario que sirva.
@@ -37,6 +32,10 @@ const COMO_REPONERLO =
  * registrada no alcanza: en diciembre de 2026 Meta invalidó el token casi dos meses
  * antes de su fecha y este job siguió saliendo en verde. Así, toda corrida que
  * termina bien pasó por una respuesta de Meta, sea al renovar o al preguntar.
+ *
+ * Cuando el token no sirve lanza un `ChannelAlertError`, que sale como aviso de
+ * canal («Instagram no puede publicar») y no como un «Job falló» más. Cuando solo
+ * no pudo preguntar, lanza un error común: ahí no se sabe si el canal está cortado.
  */
 export async function runInstagramRefreshToken(): Promise<void> {
   if (!isInstagramConfigured()) {
@@ -63,6 +62,7 @@ export async function runInstagramRefreshToken(): Promise<void> {
         log.info({ reason: err.message }, 'Instagram token too young to refresh, will retry tomorrow')
         return
       }
+      if (err instanceof InstagramAuthError) throw tokenRejected('Instagram', 'al intentar renovarlo', err)
       throw err
     }
     return
@@ -70,9 +70,10 @@ export async function runInstagramRefreshToken(): Promise<void> {
 
   if (status.daysLeft <= 0) {
     // Ya expiró: la API no resucita tokens muertos.
-    throw new Error(
+    throw new ChannelAlertError(
       `El token de Instagram venció hace ${Math.abs(status.daysLeft)} días y Meta no renueva uno vencido: ` +
       `no se puede publicar hasta reponerlo. ${COMO_REPONERLO}`,
+      { channel: 'Instagram', kind: 'blocked' },
     )
   }
 
@@ -94,6 +95,7 @@ export async function runInstagramRefreshToken(): Promise<void> {
       log.info({ reason: err.message, daysLeft: status.daysLeft }, 'Instagram token too young to refresh, will retry tomorrow')
       return
     }
+    if (err instanceof InstagramAuthError) throw tokenRejected('Instagram', 'al intentar renovarlo', err)
     throw err
   }
 }
@@ -109,10 +111,10 @@ async function comprobarConMeta(daysLeft: number): Promise<string> {
   } catch (err) {
     const detalle = err instanceof Error ? err.message : String(err)
     if (err instanceof InstagramAuthError) {
-      throw new Error(
+      throw new ChannelAlertError(
         `Meta rechazó el token de Instagram, aunque por fecha le quedan ${daysLeft} días: ` +
         `no se puede publicar hasta reponerlo. ${COMO_REPONERLO} Respuesta de Meta: ${detalle}`,
-        { cause: err },
+        { channel: 'Instagram', kind: 'blocked', cause: err },
       )
     }
     throw new Error(

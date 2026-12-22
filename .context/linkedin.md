@@ -76,9 +76,13 @@ and this app is not one. Every ~60 days a human must reauthorize.
 
 So the goal here is not automation, it is **never being surprised**:
 
-1. `linkedin_check_token` runs daily at 06:00 and introspects the live token.
-2. It throws — which makes the scheduler send the failure alert — when the token
-   is expired/revoked, or when fewer than `thresholdDays` remain.
+1. `linkedin_check_token` runs daily at 03:00 (`America/Santiago`) and introspects the live token.
+2. It throws a `ChannelAlertError` when the token is expired/revoked, or when
+   fewer than `thresholdDays` remain. The scheduler sends it as a channel alert,
+   once a day: «🔴 LinkedIn no puede publicar: hay que reautorizar» or
+   «🟠 LinkedIn deja de publicar en 5 días: hay que reautorizar», and not as
+   «Job falló: linkedin_check_token» (`scheduler.md`, «Channel alerts»). With the
+   generic subject it went out 57 days in a row, 24-sep to 19-nov-2026.
 3. Someone opens Panel → LinkedIn and clicks **Reautorizar** (one click).
 4. The callback stores the new token in `social_tokens` with its real expiry.
 
@@ -166,7 +170,7 @@ authorization codes are short-lived credentials and logs get downloaded to debug
 | Job | Cron | Enabled | Purpose |
 |-----|------|---------|---------|
 | `linkedin_update_metrics` | `0 */6 * * *` | yes | Engagement metrics. No-op for personal-profile authors |
-| `linkedin_check_token` | `0 6 * * *` | yes | Introspects the token; alerts before it lapses |
+| `linkedin_check_token` | `0 3 * * *` | yes | Introspects the token; alerts before it lapses |
 
 ## Admin API Endpoints
 

@@ -54,13 +54,13 @@ describe('runFacebookCheckToken', () => {
   it('lanza cuando el token ya no es válido', async () => {
     mockFacebook.introspectToken.mockResolvedValue(introspection({ isValid: false, daysLeft: -3 }))
 
-    await expect(runFacebookCheckToken()).rejects.toThrow(/no longer valid/)
+    await expect(runFacebookCheckToken()).rejects.toThrow(/ya no sirve/)
   })
 
   it('lanza cuando quedan pocos días, para que alguien reemplace el token', async () => {
     mockFacebook.introspectToken.mockResolvedValue(introspection({ daysLeft: 5 }))
 
-    await expect(runFacebookCheckToken()).rejects.toThrow(/expires in 5 day/)
+    await expect(runFacebookCheckToken()).rejects.toThrow(/vence en 5 días/)
   })
 
   it('calla cuando el token está sano', async () => {
@@ -77,5 +77,36 @@ describe('runFacebookCheckToken', () => {
     )
 
     await expect(runFacebookCheckToken()).resolves.toBeUndefined()
+  })
+
+  // B44. Lo que lanza dice qué canal es y si ya dejó de publicar o está por
+  // dejar de hacerlo, para que el aviso no salga como un «Job falló» más.
+  describe('lo que lanza es un aviso de canal', () => {
+    const fallo = () => runFacebookCheckToken().then(() => { throw new Error('salió en verde') }, (e: Error) => e)
+    const receta = ['FACEBOOK_PAGE_ACCESS_TOKEN', 'borrar la fila de social_tokens', "provider = 'facebook'", 'reiniciar']
+
+    it('token que ya no sirve: Facebook no puede publicar, con la receta completa', async () => {
+      mockFacebook.introspectToken.mockResolvedValue(
+        introspection({ isValid: false, expiresAt: new Date('2027-01-18T15:00:00Z'), daysLeft: -3 }),
+      )
+
+      const err = await fallo()
+
+      expect(err).toMatchObject({ name: 'ChannelAlertError', channel: 'Facebook', kind: 'blocked' })
+      expect(err.message).toContain('su fecha de vencimiento era el 18 de enero de 2027')
+      for (const paso of receta) expect(err.message).toContain(paso)
+    })
+
+    it('token por vencer: dice cuántos días quedan y hasta qué fecha', async () => {
+      mockFacebook.introspectToken.mockResolvedValue(
+        introspection({ expiresAt: new Date('2027-01-18T15:00:00Z'), daysLeft: 5 }),
+      )
+
+      const err = await fallo()
+
+      expect(err).toMatchObject({ name: 'ChannelAlertError', channel: 'Facebook', kind: 'expiring', daysLeft: 5 })
+      expect(err.message).toContain('vence en 5 días (el 18 de enero de 2027)')
+      for (const paso of receta) expect(err.message).toContain(paso)
+    })
   })
 })

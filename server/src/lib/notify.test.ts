@@ -12,10 +12,12 @@ vi.mock('../services/brevo.js', () => ({
 
 const mockConfig = {
   alerts: { failureEmail: 'alertas@test.cl', throttleHours: 6 },
+  scheduler: { timezone: 'America/Santiago' },
 }
 vi.mock('../config.js', () => ({ config: mockConfig }))
 
-const { notifyJobFailure } = await import('./notify.js')
+const { notifyJobFailure, notifyChannelAlert } = await import('./notify.js')
+const { ChannelAlertError } = await import('./channelAlert.js')
 
 describe('notifyJobFailure — webhook', () => {
   const originalEnv = process.env.WEBHOOK_URL
@@ -152,5 +154,218 @@ describe('notifyJobFailure — email alert', () => {
     const arg = mockSendTransactional.mock.calls[0][0]
     expect(arg.body).toContain('&lt;script&gt;')
     expect(arg.body).not.toContain('<script>alert(1)</script>')
+  })
+})
+
+// B44. Entre el 23-sep y el 18-dic de 2026 hubo algún «Job falló: <job>» en 70 de
+// 87 días. El del 14-dic, que avisaba que Instagram había dejado de publicar,
+// decía «Job falló: instagram_update_metrics» y nadie lo distinguió hasta el 17.
+describe('notifyChannelAlert — aviso de que un canal no puede publicar', () => {
+  // El tope es uno al día por canal y vive en el módulo, así que cada prueba
+  // corre en un día propio. Enero: Chile está en UTC-3.
+  let dia = 0
+  const enChile = (hora: string) => new Date(`2027-01-${String(dia).padStart(2, '0')}T${hora}:00-03:00`)
+  const diaSiguiente = () => { dia += 1 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    delete process.env.WEBHOOK_URL
+    mockConfig.alerts.failureEmail = 'alertas@test.cl'
+    mockSendTransactional.mockResolvedValue(undefined)
+    diaSiguiente()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(enChile('09:00'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    delete process.env.WEBHOOK_URL
+  })
+
+  const cortado = (channel: 'Instagram' | 'LinkedIn' | 'Facebook' = 'Instagram', mensaje = 'Meta rechazó el token. Para reponerlo: generar uno nuevo.') =>
+    new ChannelAlertError(mensaje, { channel, kind: 'blocked' })
+  const porVencer = (daysLeft: number) =>
+    new ChannelAlertError('El token de LinkedIn vence pronto.', { channel: 'LinkedIn', kind: 'expiring', daysLeft })
+
+  it('el asunto dice qué canal no puede publicar y qué hay que hacer, no el nombre de un job', async () => {
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+    const arg = mockSendTransactional.mock.calls[0][0]
+    expect(arg.to).toBe('alertas@test.cl')
+    expect(arg.subject).toBe('🔴 Instagram no puede publicar: hay que reponer el token — Impacto Indígena News')
+    expect(arg.subject).not.toContain('Job falló')
+    expect(arg.subject).not.toContain('instagram_update_metrics')
+  })
+
+  it('el cuerpo trae lo que pasó, cómo se arregla y qué job lo detectó', async () => {
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('Instagram no puede publicar')
+    expect(body).toContain('Meta rechazó el token. Para reponerlo: generar uno nuevo.')
+    expect(body).toContain('instagram_update_metrics')
+    expect(body).toContain('una vez al día')
+  })
+
+  it.each([
+    ['LinkedIn', 'hay que reautorizar'],
+    ['Facebook', 'hay que generar un token nuevo'],
+  ] as const)('cada canal dice su propio arreglo: %s', async (channel, arreglo) => {
+    await notifyChannelAlert('un_job', cortado(channel))
+
+    expect(mockSendTransactional.mock.calls[0][0].subject)
+      .toBe(`🔴 ${channel} no puede publicar: ${arreglo} — Impacto Indígena News`)
+  })
+
+  it.each([
+    [5, 'en 5 días'],
+    [1, 'en 1 día'],
+    [0, 'en menos de un día'],
+  ])('un token por vencer dice cuánto queda: %i → «%s»', async (daysLeft, plazo) => {
+    await notifyChannelAlert('linkedin_check_token', porVencer(daysLeft))
+
+    const arg = mockSendTransactional.mock.calls[0][0]
+    expect(arg.subject).toBe(`🟠 LinkedIn deja de publicar ${plazo}: hay que reautorizar — Impacto Indígena News`)
+    expect(arg.body).toContain(`LinkedIn deja de publicar ${plazo}`)
+  })
+
+  // El 14-dic lo vieron las métricas a las 00:00 y habría vuelto a verlo el control
+  // del token a las 02:30. Es un solo hecho: un correo.
+  it('un solo correo al día por canal, lo detecte el job que lo detecte', async () => {
+    vi.setSystemTime(enChile('00:00'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+    vi.setSystemTime(enChile('02:30'))
+    await notifyChannelAlert('instagram_refresh_token', cortado())
+    for (const hora of ['06:00', '12:00', '18:00']) {
+      vi.setSystemTime(enChile(hora))
+      await notifyChannelAlert('instagram_update_metrics', cortado())
+    }
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+  })
+
+  // Con una ventana de horas igual al intervalo del cron, entre el 14 y el
+  // 18-dic de 2026 salieron 11 avisos en 18 franjas. El día no se salta ninguno.
+  it('avisa todos los días mientras siga cortado, a la misma hora', async () => {
+    for (let n = 0; n < 4; n++) {
+      if (n > 0) diaSiguiente()
+      vi.setSystemTime(enChile('00:00'))
+      await notifyChannelAlert('instagram_update_metrics', cortado())
+    }
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(4)
+  })
+
+  it('al día siguiente vuelve a avisar aunque no hayan pasado 24 horas', async () => {
+    vi.setSystemTime(enChile('18:00'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+    diaSiguiente()
+    vi.setSystemTime(enChile('00:00'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+  })
+
+  // El día es el del scheduler (hora de Chile), que es el de quien lee el correo.
+  it('las 20:30 y las 21:30 de Chile son el mismo día, aunque en UTC ya cambió la fecha', async () => {
+    vi.setSystemTime(enChile('20:30'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+    vi.setSystemTime(enChile('21:30'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+  })
+
+  it('las 23:30 y las 00:30 de Chile son dos días, aunque en UTC sea la misma fecha', async () => {
+    vi.setSystemTime(enChile('23:30'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+    diaSiguiente()
+    vi.setSystemTime(enChile('00:30'))
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+  })
+
+  it('cada canal lleva su propia cuenta', async () => {
+    await notifyChannelAlert('instagram_refresh_token', cortado('Instagram'))
+    await notifyChannelAlert('facebook_check_token', cortado('Facebook'))
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+  })
+
+  it('que esté por vencer y que ya no sirva son dos avisos distintos', async () => {
+    await notifyChannelAlert('linkedin_check_token', porVencer(0))
+    await notifyChannelAlert('linkedin_check_token', cortado('LinkedIn'))
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    expect(mockSendTransactional.mock.calls[1][0].subject).toContain('🔴 LinkedIn no puede publicar')
+  })
+
+  it('si el envío falla no gasta el aviso del día: la corrida siguiente lo reintenta', async () => {
+    mockSendTransactional.mockRejectedValueOnce(new Error('brevo down'))
+
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+    await notifyChannelAlert('instagram_refresh_token', cortado())
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+  })
+
+  it('dos jobs que lo detectan a la vez mandan un solo correo', async () => {
+    let soltar: () => void = () => {}
+    mockSendTransactional.mockImplementationOnce(() => new Promise<void>((resolve) => { soltar = resolve }))
+
+    const uno = notifyChannelAlert('instagram_update_metrics', cortado())
+    const dos = notifyChannelAlert('instagram_refresh_token', cortado())
+    soltar()
+    await Promise.all([uno, dos])
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+  })
+
+  it('no le quita su aviso a un fallo común del mismo job', async () => {
+    await notifyChannelAlert('aviso_y_fallo_job', cortado())
+    await notifyJobFailure('aviso_y_fallo_job', 'se cayó la base')
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    expect(mockSendTransactional.mock.calls[1][0].subject).toContain('Job falló: aviso_y_fallo_job')
+  })
+
+  it('sin casilla configurada no manda nada, y no revienta', async () => {
+    mockConfig.alerts.failureEmail = ''
+
+    await expect(notifyChannelAlert('instagram_update_metrics', cortado())).resolves.toBeUndefined()
+    expect(mockSendTransactional).not.toHaveBeenCalled()
+  })
+
+  it('no revienta si el envío falla', async () => {
+    mockSendTransactional.mockRejectedValue(new Error('brevo down'))
+
+    await expect(notifyChannelAlert('instagram_update_metrics', cortado())).resolves.toBeUndefined()
+  })
+
+  it('escapa el HTML del mensaje', async () => {
+    await notifyChannelAlert('instagram_update_metrics', cortado('Instagram', 'Respuesta de Meta: <script>alert(1)</script>'))
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('&lt;script&gt;')
+    expect(body).not.toContain('<script>alert(1)</script>')
+  })
+
+  it('también sale por el webhook, cuando hay uno', async () => {
+    process.env.WEBHOOK_URL = 'https://hooks.example.com/webhook'
+    mockAxiosPost.mockResolvedValue({ status: 200 })
+
+    await notifyChannelAlert('instagram_update_metrics', cortado())
+
+    expect(mockAxiosPost).toHaveBeenCalledWith(
+      'https://hooks.example.com/webhook',
+      expect.objectContaining({
+        jobName: 'instagram_update_metrics',
+        error: 'Meta rechazó el token. Para reponerlo: generar uno nuevo.',
+      }),
+      { timeout: 5000, maxContentLength: 1 * 1024 * 1024 },
+    )
   })
 })

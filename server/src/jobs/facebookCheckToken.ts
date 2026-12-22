@@ -5,6 +5,7 @@ import {
   isFacebookConfigured,
   isFacebookAppConfigured,
 } from '../lib/facebook.js'
+import { ChannelAlertError, CHANNEL_FIX, alertDate, withinDays } from '../lib/channelAlert.js'
 
 const log = createLogger('facebook_check_token')
 
@@ -18,6 +19,9 @@ const log = createLogger('facebook_check_token')
  *
  * Un token de system user no expira: en ese caso no hay fecha que vigilar y el
  * job solo confirma que el token sigue siendo válido.
+ *
+ * Lo que lanza es un `ChannelAlertError`, para que el aviso salga con un asunto
+ * propio («Facebook no puede publicar») y no como un «Job falló» más.
  */
 export async function runFacebookCheckToken(): Promise<void> {
   if (!isFacebookConfigured()) {
@@ -36,19 +40,20 @@ export async function runFacebookCheckToken(): Promise<void> {
   const { thresholdDays } = config.facebook.tokenCheck
 
   if (!status.isValid) {
-    throw new Error(
-      'Facebook Page token is no longer valid'
-      + (status.expiresAt ? ` (expired ${status.expiresAt.toISOString()})` : '')
-      + '. Automatic renewal is not possible: generate a new Page access token and '
-      + 'update FACEBOOK_PAGE_ACCESS_TOKEN, then delete the social_tokens row for provider=facebook.',
+    throw new ChannelAlertError(
+      'El token de la Página de Facebook ya no sirve'
+      + (status.expiresAt ? ` (su fecha de vencimiento era el ${alertDate(status.expiresAt)})` : '')
+      + `: no se puede publicar hasta reponerlo. ${CHANNEL_FIX.Facebook.howTo}`,
+      { channel: 'Facebook', kind: 'blocked' },
     )
   }
 
   if (status.daysLeft !== null && status.daysLeft <= thresholdDays) {
-    throw new Error(
-      `Facebook Page token expires in ${status.daysLeft} day(s) `
-      + `(${status.expiresAt?.toISOString()}). Generate a new one before it lapses, `
-      + 'or posting stops silently.',
+    throw new ChannelAlertError(
+      `El token de la Página de Facebook vence ${withinDays(status.daysLeft)}`
+      + (status.expiresAt ? ` (el ${alertDate(status.expiresAt)})` : '')
+      + `: desde ese día no se puede publicar. ${CHANNEL_FIX.Facebook.howTo}`,
+      { channel: 'Facebook', kind: 'expiring', daysLeft: status.daysLeft },
     )
   }
 

@@ -105,15 +105,17 @@ Daily at 02:30 (`America/Santiago`), enabled by default. A run that ends well me
 1. Skips if Instagram is not configured
 2. Reads `getTokenStatus()`; with no known expiry (first run, token still from the env var) it refreshes immediately to start tracking one
 3. If more than `INSTAGRAM_TOKEN_REFRESH_THRESHOLD_DAYS` remain, it does not refresh (that would waste quota, since each call extends from today): it asks Meta whether the token works, with `verifyAccessToken()`
-4. If the token already expired, throws so the failure email goes out (a dead token cannot be refreshed)
+4. If the token already expired, throws so the alert goes out (a dead token cannot be refreshed)
 5. Otherwise refreshes and stores the new token plus its expiry
 
 `verifyAccessToken()` is `GET https://graph.instagram.com/me?fields=user_id,username` with the token from `getAccessToken()`, a 15 s timeout and two retries. It carries no version, like the refresh call: it is the call run by hand against the real token on 18-dic-2026 (it answered `user_id`, `username` and `id`, not wrapped in `data` as Meta's reference shows; both shapes are read). Both failures throw, so both send the alert, but they say different things:
 
+A token Meta rejects (when asked, or when renewing) or one already expired is thrown as a `ChannelAlertError`, so the email is the channel alert «🔴 Instagram no puede publicar: hay que reponer el token», at most once a day, and not «Job falló: instagram_refresh_token» (`scheduler.md`, «Channel alerts»). `instagram_update_metrics` throws the same alert when Meta rejects the token while it reads metrics. Not being able to ask stays a plain job failure.
+
 | Meta's answer | Error | What the alert says |
 |---|---|---|
-| Rejects the token (codes 190, 102, 463, 467) | `InstagramAuthError`, no retry; the reason goes to `social_tokens.last_error` | Meta rejected it with N days left, plus the full rotation recipe |
-| No answer, a 5xx, a page that is not JSON, any other Graph error, or no account in the body | plain `Error`; nothing is written to the row | It could not ask. The token may be fine; look into it if it repeats |
+| Rejects the token (codes 190, 102, 463, 467) | `InstagramAuthError`, no retry; the reason goes to `social_tokens.last_error`. The job rethrows it as a `ChannelAlertError` | Channel alert: Meta rejected it with N days left, plus the full rotation recipe |
+| No answer, a 5xx, a page that is not JSON, any other Graph error, or no account in the body | plain `Error`; nothing is written to the row | «Job falló»: it could not ask. The token may be fine; look into it if it repeats |
 
 It has its own `retryOn` because `isRetryableError` does not recognize a network cut in native `fetch`: the message is «fetch failed» and the code sits in `err.cause`. Measured on 21-dic-2026 with invented tokens: Meta validates the token before it looks at the path (a bad token gets a 190 even on a URL that does not exist). Hence the inference, not measured, that a «too young» answer comes only from a token Meta accepts, so that branch does not ask again.
 

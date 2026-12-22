@@ -26,7 +26,7 @@ Env vars: `FACEBOOK_PAGE_ACCESS_TOKEN`, `FACEBOOK_PAGE_ID`, plus `FACEBOOK_APP_I
 
 Read path is DB-first, exactly like Instagram and LinkedIn: `getAccessToken()` reads `social_tokens` where `provider = 'facebook'`, falling back to the env var. The env var is the bootstrap.
 
-`facebook_check_token` (daily 06:30, half an hour after LinkedIn's) calls `GET /debug_token`, which authenticates with `app_id|app_secret` rather than the token's own scopes — so it works on a publish-only token and returns the exact expiry. It throws (triggering the job-failure email) when the token is invalid or when fewer than `FACEBOOK_TOKEN_WARN_THRESHOLD_DAYS` (default 7) remain.
+`facebook_check_token` (seed `30 3 * * *`: daily at 03:30 `America/Santiago`, half an hour after LinkedIn's) calls `GET /debug_token`, which authenticates with `app_id|app_secret` rather than the token's own scopes — so it works on a publish-only token and returns the exact expiry. It throws a `ChannelAlertError` when the token is invalid or when fewer than `FACEBOOK_TOKEN_WARN_THRESHOLD_DAYS` (default 7) remain, so the email is the channel alert «🔴 Facebook no puede publicar: hay que generar un token nuevo» (or «🟠 Facebook deja de publicar en N días»), once a day, and not «Job falló: facebook_check_token» (`scheduler.md`, «Channel alerts»). The message carries the whole rotation: new Page token in `FACEBOOK_PAGE_ACCESS_TOKEN`, delete the stored row, restart the backend.
 
 It does **not** renew. Minting a new Page token needs a live user token and the OAuth flow, which means a human. A **system user token does not expire**: `expires_at` comes back as 0, the job reports `neverExpires` and never alerts. Treating "no expiry" as "expired" would send a daily email about nothing.
 

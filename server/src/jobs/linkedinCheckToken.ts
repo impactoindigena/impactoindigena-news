@@ -5,6 +5,7 @@ import {
   isLinkedInConfigured,
   isLinkedInOAuthConfigured,
 } from '../lib/linkedin.js'
+import { ChannelAlertError, CHANNEL_FIX, alertDate, withinDays } from '../lib/channelAlert.js'
 
 const log = createLogger('linkedin_check_token')
 
@@ -28,6 +29,11 @@ const log = createLogger('linkedin_check_token')
  * token ya no sirve, y también en los últimos días de vida. Insiste a diario
  * dentro de esa ventana porque la acción es humana y bloqueante; reautorizar
  * por el panel lo silencia.
+ *
+ * Lo que lanza es un `ChannelAlertError`: el aviso sale con un asunto propio
+ * («LinkedIn no puede publicar», «LinkedIn deja de publicar en 5 días») y no como
+ * un «Job falló» más. Entre el 24-sep y el 19-nov de 2026 este job avisó 57 días
+ * seguidos con el asunto genérico, hasta que se reautorizó.
  */
 export async function runLinkedInCheckToken(): Promise<void> {
   if (!isLinkedInConfigured()) {
@@ -48,19 +54,22 @@ export async function runLinkedInCheckToken(): Promise<void> {
   const { thresholdDays } = config.linkedin.tokenCheck
 
   if (!status.active) {
-    throw new Error(
-      `LinkedIn token is ${status.status ?? 'inactive'}`
-      + (status.expiresAt ? ` (expired ${status.expiresAt.toISOString()})` : '')
-      + `. Automatic renewal is not possible for this app: reauthorize from `
-      + `Panel → LinkedIn → Reautorizar.`,
+    // El estado va tal como lo dice LinkedIn (expired, revoked…), sin traducir:
+    // uno que no conozcamos tiene que llegar entero a quien lee el aviso.
+    throw new ChannelAlertError(
+      `El token de LinkedIn ya no sirve (LinkedIn lo informa como «${status.status ?? 'inactive'}»`
+      + (status.expiresAt ? `; su fecha de vencimiento era el ${alertDate(status.expiresAt)}` : '')
+      + `): no se puede publicar hasta reautorizar. ${CHANNEL_FIX.LinkedIn.howTo}`,
+      { channel: 'LinkedIn', kind: 'blocked' },
     )
   }
 
   if (status.daysLeft !== null && status.daysLeft <= thresholdDays) {
-    throw new Error(
-      `LinkedIn token expires in ${status.daysLeft} day(s) `
-      + `(${status.expiresAt?.toISOString()}). Reauthorize from `
-      + `Panel → LinkedIn → Reautorizar before it lapses, or posting stops silently.`,
+    throw new ChannelAlertError(
+      `El token de LinkedIn vence ${withinDays(status.daysLeft)}`
+      + (status.expiresAt ? ` (el ${alertDate(status.expiresAt)})` : '')
+      + `: desde ese día no se puede publicar. ${CHANNEL_FIX.LinkedIn.howTo}`,
+      { channel: 'LinkedIn', kind: 'expiring', daysLeft: status.daysLeft },
     )
   }
 

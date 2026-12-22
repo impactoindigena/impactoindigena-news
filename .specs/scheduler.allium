@@ -145,7 +145,59 @@ rule JobFails {
     ensures: job.last_error = error
     ensures: job.last_completed_at = now
     ensures: RunningJobSet.remove(job.job_name)
-    ensures: NotifyJobFailure(job.job_name, error)
+    if error is ChannelAlert:
+        ensures: NotifyChannelAlert(job.job_name, error)
+    else:
+        ensures: NotifyJobFailure(job.job_name, error)
+}
+
+-- A failure that leaves a channel unable to publish until a person acts: the
+-- platform rejects the token, or the token is about to expire and only a
+-- human can replace it. The jobs that raise it are in social-posting.allium.
+value ChannelAlert {
+    channel: instagram | linkedin | facebook
+    kind: blocked | expiring                           -- cannot publish now | stops in days_left
+    days_left: Integer?                                -- only when expiring
+    message: String                                    -- what happened and how to fix it
+}
+
+-- A channel alert is not one more job failure. Between 23-Sep and 18-Dec 2026
+-- a "job failed" notice went out on 70 of 87 days, and the one saying that
+-- Instagram had stopped publishing carried the name of a metrics job, like
+-- any other. Nobody acted on it for three days.
+--
+-- Invariants:
+--   * The headline names the channel and what has to be done. The job that
+--     noticed goes in the detail, never in the headline.
+--   * At most one per channel and kind per calendar day, in the scheduler's
+--     timezone, whichever job notices: one fact, one notice. A calendar day
+--     and not a window of hours, because a window as long as a job's interval
+--     lets a notice through or not by milliseconds.
+--   * The day's notice is spent only if it went out: a failed send leaves it
+--     to the next run of that day.
+--   * It does not use up the generic notice of the job that raised it.
+--   * The job fails all the same: last_error is set and the run is recorded
+--     as failed. Only the notice changes.
+rule NotifyChannelAlert {
+    when: NotifyChannelAlert(job_name, alert)
+    requires: not ChannelNoticeLedger.has(alert.channel, alert.kind, today)
+
+    ensures: ChannelNoticeSent(
+        headline: alert.kind = blocked
+            ? alert.channel + " cannot publish"
+            : alert.channel + " stops publishing in " + alert.days_left + " days",
+        action: fix_for(alert.channel),
+        detail: alert.message,
+        detected_by: job_name
+    )
+    ensures: ChannelNoticeLedger.add(alert.channel, alert.kind, today)
+}
+
+-- Which channel notices already went out today. In memory, like
+-- RunningJobSet: a restart forgets it, and the cost is one repeated notice.
+external entity ChannelNoticeLedger {
+    has(channel: String, kind: String, day: Date): Boolean
+    add(channel: String, kind: String, day: Date): void
 }
 
 -- Admin can update a job's cron expression or enabled state.

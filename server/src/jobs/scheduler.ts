@@ -1,7 +1,8 @@
 import cron, { type ScheduledTask } from 'node-cron'
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
-import { notifyJobFailure } from '../lib/notify.js'
+import { notifyJobFailure, notifyChannelAlert } from '../lib/notify.js'
+import { ChannelAlertError } from '../lib/channelAlert.js'
 import { JOB_HANDLERS } from './handlers.js'
 import { config } from '../config.js'
 import { schedulerStartDecision } from './schedulerGuard.js'
@@ -213,7 +214,10 @@ async function runJob(jobName: string, handler: () => Promise<void>): Promise<vo
       data: { lastError: errorMsg, lastCompletedAt: new Date() },
     })
     await recordJobRunEvent(ctx, startedAt, false)
-    notifyJobFailure(jobName, errorMsg).catch(() => {})
+    // Un fallo que deja a un canal sin publicar lleva su propio aviso, con un
+    // asunto que se reconoce y uno solo al dia por canal. El resto, el generico.
+    if (err instanceof ChannelAlertError) notifyChannelAlert(jobName, err).catch(() => {})
+    else notifyJobFailure(jobName, errorMsg).catch(() => {})
   } finally {
     runningJobs.delete(jobName)
   }

@@ -154,4 +154,63 @@ describe('runInstagramRefreshToken', () => {
     expect(mockLib.getTokenStatus).not.toHaveBeenCalled()
     expect(mockLib.refreshAccessToken).not.toHaveBeenCalled()
   })
+
+  // B44. «Instagram no puede publicar» sale solo cuando se sabe que el token no
+  // sirve. Un control que no pudo preguntar es un fallo del job, no del canal:
+  // anunciar un corte que no consta es la forma de que el aviso deje de creerse.
+  describe('qué fallos salen como aviso de canal', () => {
+    const fallo = () => runInstagramRefreshToken().then(() => { throw new Error('salió en verde') }, (e: Error) => e)
+    const cortado = { name: 'ChannelAlertError', channel: 'Instagram', kind: 'blocked' }
+
+    it('un token vencido', async () => {
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: -12, source: 'db' })
+
+      expect(await fallo()).toMatchObject(cortado)
+    })
+
+    it('un token que Meta rechaza cuando se le pregunta', async () => {
+      const rechazo = new InstagramAuthError('{"code":190}')
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 55, source: 'db' })
+      mockLib.verifyAccessToken.mockRejectedValue(rechazo)
+
+      const err = await fallo()
+
+      expect(err).toMatchObject(cortado)
+      expect(err.cause).toBe(rechazo)
+    })
+
+    it.each([
+      ['el día que toca renovar', { expiresAt: new Date(), daysLeft: 3, source: 'db' }],
+      ['la primera corrida, sin fecha registrada', { expiresAt: null, daysLeft: null, source: 'env' }],
+    ])('un token que Meta rechaza al renovarlo: %s', async (_caso, estado) => {
+      mockLib.getTokenStatus.mockResolvedValue(estado)
+      mockLib.refreshAccessToken.mockRejectedValue(new InstagramAuthError('Failed to refresh Instagram token: {"code":190}'))
+
+      const err = await fallo()
+
+      expect(err).toMatchObject(cortado)
+      expect(err.message).toMatch(/Meta rechazó el token de Instagram al intentar renovarlo.*"code":190/)
+      for (const paso of ['consola de Meta', 'INSTAGRAM_ACCESS_TOKEN', 'borrar la fila de social_tokens', 'reiniciar']) {
+        expect(err.message).toContain(paso)
+      }
+    })
+
+    it('no pudo preguntarle a Meta: es un fallo del job, no un aviso de canal', async () => {
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 55, source: 'db' })
+      mockLib.verifyAccessToken.mockRejectedValue(new TypeError('fetch failed'))
+
+      const err = await fallo()
+
+      expect(err.name).not.toBe('ChannelAlertError')
+      expect(err).not.toHaveProperty('channel')
+    })
+
+    it('la renovación falla por otra cosa: es un fallo del job, no un aviso de canal', async () => {
+      const original = new Error('Failed to refresh Instagram token: 500')
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 3, source: 'db' })
+      mockLib.refreshAccessToken.mockRejectedValue(original)
+
+      expect(await fallo()).toBe(original)
+    })
+  })
 })

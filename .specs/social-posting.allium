@@ -417,6 +417,14 @@ rule InstagramPublishesInBackground {
 -- no alert). Two properties matter per channel — whether the token
 -- expires, and whether the system can renew it without a human.
 --
+-- A dead or expiring credential is reported as a channel alert, not as one
+-- more job failure (scheduler.allium, NotifyChannelAlert): the notice names
+-- the channel and the recovery below, once a day per channel. Every rule in
+-- this section that rejects because the platform refused the token, or
+-- because it is about to expire, raises one. Not being able to ask the
+-- platform does not: nothing is known about the channel, so it stays a plain
+-- job failure.
+--
 --   | Channel   | Expires  | Self-renewing    | Recovery           |
 --   |-----------|----------|------------------|--------------------|
 --   | Instagram | 60 days  | yes, scheduled   | mint a new token   |
@@ -498,7 +506,7 @@ rule RefreshInstagramToken {
         ensures: RenewInstagramToken()
 
     -- Already dead: renewal is impossible, fail loudly so the
-    -- job-failure alert fires and a human mints a new token.
+    -- channel alert fires and a human mints a new token.
     else if token.days_left <= 0:
         ensures: reject("Token expired, automatic refresh no longer possible")
 
@@ -578,7 +586,7 @@ rule TokenRenewalFails {
 rule AuthErrorAbortsBatch {
     when: ChannelCallFails(post, error) and error is AuthError
     ensures: abort remaining items
-    ensures: reject(error)                               -- job fails, alert fires
+    ensures: reject(error)                               -- job fails, channel alert fires
 }
 
 -- Not every rejection is a dead credential, and the distinction is a
