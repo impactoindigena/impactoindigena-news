@@ -17,11 +17,11 @@ export default function FeedFavicon({ feedId, size = 16, className = '' }: FeedF
 
   return (
     <img
+      loading="lazy"
       src={`/images/feeds/${feedId}.png`}
       alt=""
       width={size}
       height={size}
-      loading="lazy"
       decoding="async"
       className={`inline-block rounded-sm ${className}`}
       style={{ width: size, height: size }}

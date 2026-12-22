@@ -245,10 +245,10 @@ function NoPhotoFill({ slug, background }: { slug: string; background: string })
     <div className="w-full h-full relative overflow-hidden" style={{ background }}>
       {ILLUSTRATED_SLUGS.has(slug) && (
         <img
+          loading="lazy"
           src={`/illustrations/${slug}.png`}
           alt=""
           aria-hidden="true"
-          loading="lazy"
           className="absolute -right-[8%] -bottom-[14%] h-[95%] w-auto aspect-square opacity-[0.18] mix-blend-multiply pointer-events-none select-none"
         />
       )}
@@ -287,6 +287,12 @@ function CardImage({
   if (error) return <>{fallback ?? null}</>
   return (
     <img
+      /*
+       * `loading` va ANTES de `src`: React 18 escribe los atributos en este
+       * orden y, al reves, la portada bajaba sus 20 fotos al abrirse. Lo vigila
+       * `lib/imagenes-diferidas.test.ts`, que explica por que.
+       */
+      loading="lazy"
       src={src}
       srcSet={srcSet}
       sizes={srcSet ? sizes : undefined}
@@ -305,7 +311,6 @@ function CardImage({
        */
       width={1200}
       height={630}
-      loading="lazy"
       onError={() => {
         // En el prerender un 404 describe el bucket del minuto del build, no al
         // lector: no se hornea el respaldo (ver lib/prerender.ts).

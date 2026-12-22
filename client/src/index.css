@@ -170,7 +170,7 @@
    without a third-party dependency (eng review Ola 1, T4). */
 @font-face {
   font-family: 'DM Sans';
-  src: url('/fonts/DMSans/dmsans-italic-latin-ext.woff2') format('woff2');
+  src: url('/fonts/DMSans/dmsans-300-700-italic-latin-ext.woff2') format('woff2');
   font-weight: 300 700;
   font-style: italic;
   font-display: swap;
@@ -179,7 +179,7 @@
 
 @font-face {
   font-family: 'DM Sans';
-  src: url('/fonts/DMSans/dmsans-italic-latin.woff2') format('woff2');
+  src: url('/fonts/DMSans/dmsans-300-700-italic-latin.woff2') format('woff2');
   font-weight: 300 700;
   font-style: italic;
   font-display: swap;
@@ -188,7 +188,7 @@
 
 @font-face {
   font-family: 'DM Sans';
-  src: url('/fonts/DMSans/dmsans-normal-latin-ext.woff2') format('woff2');
+  src: url('/fonts/DMSans/dmsans-300-700-normal-latin-ext.woff2') format('woff2');
   font-weight: 300 700;
   font-style: normal;
   font-display: swap;
@@ -197,7 +197,7 @@
 
 @font-face {
   font-family: 'DM Sans';
-  src: url('/fonts/DMSans/dmsans-normal-latin.woff2') format('woff2');
+  src: url('/fonts/DMSans/dmsans-300-700-normal-latin.woff2') format('woff2');
   font-weight: 300 700;
   font-style: normal;
   font-display: swap;

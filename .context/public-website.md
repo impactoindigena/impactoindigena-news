@@ -122,7 +122,9 @@ Self-hosted from `/fonts/`, defined as @font-face in `client/src/index.css` and 
 
 Nexa and Roboto are not loaded, and `font-nexa` is not a defined class (its two uses, `VocesIndigenas.tsx:59` and `VocesIndigenasDetail.tsx:115`, have no effect). The old list of forbidden weights no longer applies: all three are variable fonts. The design reference is `DESIGN.md`.
 
-The four DM Sans files were instanced on 2026-12-22 to the weight range the site declares (`wght` 300-700, down from the 100-1000 the upstream files carry; `opsz` 9-40 untouched) with `fontTools varLib.instancer`: 24 % smaller, same glyphs, `cmap` and `GSUB`, outlines within 1.7/1000 em. A weight outside 300-700 now clamps instead of rendering; `@font-face` already declared `font-weight: 300 700`, so nothing on the site asked for one. To use a weight outside that range, re-download the upstream files and widen both the instancing and the `@font-face`.
+The four DM Sans files were instanced on 2026-12-22 to the weight range the site declares (`wght` 300-700, down from the 100-1000 the upstream files carry; `opsz` 9-40 untouched) with `fontTools varLib.instancer`: 24 % smaller, same glyphs, `cmap` and `GSUB`, outlines within 1.7/1000 em. A weight outside 300-700 now clamps instead of rendering; `@font-face` already declared `font-weight: 300 700`, so nothing on the site asked for one. To use a weight outside that range, re-download the upstream files and widen the instancing, the `@font-face` and the file names, which carry the range.
+
+**Replacing a font file means renaming it**, in the same commit and everywhere it is named (`index.css`, and `index.html` if it is preloaded). `/fonts/*` is cached for 30 days at the Cloudflare edge and in browsers (`client/public/_headers`), so a new file under the old name does not reach readers until that expires. It happened with these four on 2026-12-22: after publishing, the edge kept serving the previous files.
 
 Font definitions: `client/src/index.css` (@font-face)
 Preload hints: `client/index.html`

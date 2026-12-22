@@ -182,7 +182,7 @@ describe('GET /api/og/story-html — los preloads que el shell trae de la portad
   const SHELL_PORTADA =
     '<!DOCTYPE html><html><head><title>Voces Indígenas</title>' +
     '<script type="module" crossorigin="" src="/assets/index-abc123.js"></script>' +
-    '<link rel="preload" href="/fonts/DMSans/dmsans-normal-latin.woff2" as="font" type="font/woff2" crossorigin />' +
+    '<link rel="preload" href="/fonts/DMSans/dmsans-300-700-normal-latin.woff2" as="font" type="font/woff2" crossorigin />' +
     '<link rel="preload" href="https://r2.example/homepage.json" as="fetch" crossorigin />' +
     '<link rel="preload" href="https://r2.example/social/oghero-de-la-portada.jpg" as="image" fetchpriority="high" />' +
     '<script src="/preload-hero.js" async></script>' +
@@ -225,7 +225,7 @@ describe('GET /api/og/story-html — los preloads que el shell trae de la portad
 
   it('conserva los preloads de fuentes, que sirven en cualquier pagina', async () => {
     const res = await pedirHistoria(published)
-    expect(res.text).toContain('dmsans-normal-latin.woff2')
+    expect(res.text).toContain('dmsans-300-700-normal-latin.woff2')
     expect(res.text).toContain('as="font"')
   })
 
