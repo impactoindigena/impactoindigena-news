@@ -262,8 +262,11 @@ function BrandLogo({ onClick }: { onClick?: () => void }) {
       <img
         src="/images/logo-estrella-112.png"
         /* 112 px cubre 44 px en movil a DPR 2,5 y 56 px en escritorio a DPR 2;
-           la de 192 (25 KB) queda para pantallas mas densas. PageSpeed 27-nov-2026
-           marcaba 24 KB de sobra en la de 192. */
+           la de 192 queda para pantallas mas densas (un telefono a DPR 3 pide
+           132 px y elige esa). PageSpeed 27-nov-2026 marcaba 24 KB de sobra en
+           la de 192. El 22-dic-2026 las dos pasaron por `pngquant` (paleta de
+           256 colores, 45-47 dB contra el original): 13,4 → 4,6 KB y
+           25,8 → 7,5 KB, sin cambiar de formato ni de nombre. */
         srcSet="/images/logo-estrella-112.png 112w, /images/logo-estrella.png 192w"
         sizes="(min-width: 768px) 56px, 44px"
         alt=""

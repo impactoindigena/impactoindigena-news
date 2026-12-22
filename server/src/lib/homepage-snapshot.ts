@@ -3,6 +3,7 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import { config } from '../config.js'
 import { createLogger } from './logger.js'
 import { buildHomepagePayload } from '../routes/public/homepage.js'
+import { compactarPortada } from './portada-compacta.js'
 
 const log = createLogger('homepage-snapshot')
 
@@ -34,6 +35,11 @@ const SNAPSHOT_MAX_AGE = 60
  * se guardo. Con `ContentEncoding: gzip` el navegador lo descomprime solo, y
  * quien no acepte gzip recibe el original -Cloudflare lo descomprime en el
  * borde-. Verificado: 516 KB crudos, 118 KB en el cable.
+ *
+ * SE SUBE COMPACTO desde el 22-dic-2026 (lib/portada-compacta.ts): para
+ * entonces el payload habia crecido a 623 KB crudos y 181 KB en el cable, y
+ * casi la mitad eran textos que la portada no pinta. Sin ellos, 344 y 92 KB.
+ * `/api/homepage` sigue sirviendo el payload completo.
  */
 export async function publishHomepageSnapshot(): Promise<{ bytes: number } | null> {
   if (!config.r2.endpoint || !config.r2.accessKeyId) {
@@ -42,7 +48,10 @@ export async function publishHomepageSnapshot(): Promise<{ bytes: number } | nul
   }
 
   try {
-    const payload = await buildHomepagePayload()
+    // Compacto: sin los textos que la portada no pinta (lib/portada-compacta.ts).
+    // El endpoint sigue sirviendo el payload completo.
+    const completo = await buildHomepagePayload()
+    const payload = compactarPortada(completo)
     const json = Buffer.from(JSON.stringify(payload), 'utf8')
     const gz = gzipSync(json, { level: 9 })
 

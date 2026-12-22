@@ -9,7 +9,7 @@ import { HeroSkeleton, IssueSectionSkeleton } from '../components/skeletons'
 import type { PublicIssue } from '../lib/api'
 import type { PublicStory } from '@shared/types'
 import { getCategoryColor } from '../lib/category-colors'
-import { parsePoints, stripMarkdown, stripPrefix, limitSentences } from '../lib/parse-points'
+import { bajadaDelHero } from '../lib/story-summary'
 import { formatDate } from '../lib/format'
 import { getHeadline } from '../lib/title-label'
 import { srcSetDeImagen } from '../lib/story-image'
@@ -77,16 +77,7 @@ function HeroSection({ story }: { story: PublicStory }) {
     title: (isEn && story.titleEn) ? story.titleEn : story.title,
     titleLabel: (isEn && story.titleLabelEn) ? story.titleLabelEn : story.titleLabel,
   }
-  const displaySummary = (isEn && story.summaryEn) ? story.summaryEn : story.summary
-  const displayQuote = (isEn && story.quoteEn) ? story.quoteEn : story.quote
-
-  const deckText = story.relevanceReasons && parsePoints(story.relevanceReasons)[0]
-    ? limitSentences(stripPrefix(stripMarkdown(parsePoints(story.relevanceReasons)[0])), 2)
-    : displayQuote
-      ? `"${displayQuote}"`
-      : displaySummary
-        ? displaySummary.slice(0, 240)
-        : null
+  const deckText = bajadaDelHero(story, isEn)
 
   return (
     <section className="relative overflow-hidden">
@@ -97,6 +88,15 @@ function HeroSection({ story }: { story: PublicStory }) {
             srcSet={heroSrcSet}
             sizes={heroSrcSet ? '100vw' : undefined}
             alt=""
+            /*
+             * 1200x630 es la proporción con que el pipeline normaliza las
+             * imágenes (igual que `CardImage`). No fija el tamaño, que lo pone
+             * el CSS: `w-full h-full` dentro de una caja de alto fijo. Declara
+             * la proporción, que es lo que PageSpeed pide en «los elementos de
+             * imagen no tienen width y height explícitos» (22-dic-2026).
+             */
+            width={1200}
+            height={630}
             className="w-full h-full object-cover opacity-90"
             fetchPriority="high"
             onError={(e) => {
@@ -303,9 +303,23 @@ function IssueSection({
          * puesto — con el agravante de que el `RuledSection` necesitaba un
          * `z-20` defensivo para que el titulo siguiera siendo legible, de modo
          * que cada bloque nuevo tenia que acordarse de su z-index.
+         *
+         * `loading="lazy"`: sin él, el teléfono bajaba las ocho (97 KB) aunque
+         * no muestra ninguna. La caja es `hidden md:block`, y un <img> dentro
+         * de un `display: none` se descarga igual, salvo que sea lazy. Medido
+         * el 22-dic-2026 en producción: las ocho se pedían al cargar, junto con
+         * el hero. En escritorio ahora baja cada una al acercarse su sección.
          */}
         <div className="absolute -left-12 top-[140px] -z-10 pointer-events-none select-none hidden md:block w-[200px] h-[200px]">
-          <img src={`/illustrations/${issue.slug}.png`} alt="" className="opacity-[0.18] w-full h-full" />
+          <img
+            src={`/illustrations/${issue.slug}.png`}
+            alt=""
+            width={400}
+            height={400}
+            loading="lazy"
+            decoding="async"
+            className="opacity-[0.18] w-full h-full"
+          />
         </div>
 
         <RuledSection issue={issue} />
