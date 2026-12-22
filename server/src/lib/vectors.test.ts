@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const mockPrisma = vi.hoisted(() => ({ $queryRaw: vi.fn() }))
 vi.mock('./prisma.js', () => ({ default: mockPrisma }))
 
-const { searchByEmbedding, toVectorLiteral } = await import('./vectors.js')
+const { findNearPairs, searchByEmbedding, toVectorLiteral } = await import('./vectors.js')
 const { config } = await import('../config.js')
 
 /** El SQL que recibio `$queryRaw`, con los parametros marcados como `?`. */
@@ -81,5 +81,35 @@ describe('searchByEmbedding', () => {
 describe('toVectorLiteral', () => {
   it('serializa al literal que pgvector espera', () => {
     expect(toVectorLiteral([0.1, -0.2, 0.3])).toBe('[0.1,-0.2,0.3]')
+  })
+})
+
+// B54: la consulta que acota qué candidatas se comparan con lo ya publicado.
+// Probada además contra un Postgres 18 con pgvector y las huellas reales (22-dic-2026).
+describe('findNearPairs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockPrisma.$queryRaw.mockResolvedValue([])
+  })
+
+  it.each([[[], ['p']], [['c'], []]])('sin candidatas o sin publicadas no consulta (un IN vacío no es SQL válido)', async (c, p) => {
+    expect(await findNearPairs(c, p, 0.35)).toEqual([])
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled()
+  })
+
+  it('corta por la distancia que recibe y exige huella en las dos notas', async () => {
+    await findNearPairs(['c1', 'c2'], ['p1'], 0.35)
+
+    const { sql, params } = sqlDeLaLlamada()
+    expect(sql).toMatch(/\(c\.embedding <=> p\.embedding\) < \?/)
+    expect(sql).toContain('c.embedding IS NOT NULL')
+    expect(sql).toContain('p.embedding IS NOT NULL')
+    expect(params.at(-1)).toBe(0.35)
+    expect(params.slice(0, 2).map((x) => (x as { values: unknown[] }).values)).toEqual([['c1', 'c2'], ['p1']])
+  })
+
+  it('no compara una nota consigo misma: la que ya salió la excluye otro filtro', async () => {
+    await findNearPairs(['x'], ['x'], 0.35)
+    expect(sqlDeLaLlamada().sql).toContain('p.id <> c.id')
   })
 })

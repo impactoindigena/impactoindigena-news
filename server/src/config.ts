@@ -605,6 +605,16 @@ export const config = {
     // medido el 24-oct) mas una eleccion del modelo (tier medium, sin medir).
     // 1 = el comportamiento anterior: el canal pierde la franja.
     intentosPorCanal: parseInt(process.env.SOCIAL_AUTOPOST_TRIES_PER_CHANNEL || '3', 10),
+    // B54 (22-dic-2026): un canal no vuelve a contar un hecho que ya publico en
+    // estos dias, aunque la candidata sea otra nota. 0 lo apaga.
+    repeatWindowDays: parseInt(process.env.SOCIAL_REPEAT_WINDOW_DAYS || '7', 10),
+    // Al modelo solo se le pregunta por las candidatas a menos de esta distancia
+    // coseno de algo publicado. NO decide: acota. Medido con 114 pares reales del
+    // 7 al 22-dic: los que cuentan el mismo hecho quedan todos bajo 0.30, pero ahi
+    // tambien hay hechos distintos (dos lideresas asesinadas, a 0.22). Bajarla
+    // esconde repeticiones; subirla solo cuesta mas preguntas. Datos en
+    // `.context/mastodon.md`.
+    repeatMaxDistance: parseFloat(process.env.SOCIAL_REPEAT_MAX_DISTANCE || '0.35'),
   },
   twitter: {
     apiKey: process.env.TWITTER_API_KEY || '',

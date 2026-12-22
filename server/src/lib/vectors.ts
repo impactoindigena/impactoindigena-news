@@ -162,6 +162,47 @@ export async function searchByEmbedding(
   `
 }
 
+/** Una candidata y una nota ya publicada que se le parece. */
+export interface NearPair {
+  candidateId: string
+  candidateTitle: string
+  candidateSummary: string
+  publishedId: string
+  publishedTitle: string
+  publishedSummary: string
+  distance: number
+}
+
+/**
+ * Pares (candidata, publicada) a menos de `maxDistance`, del mas parecido al
+ * menos. Compara solo las notas que recibe y con la huella que ya tienen en la
+ * fila: no llama a ningun modelo. Una nota sin huella no aparece.
+ */
+export async function findNearPairs(
+  candidateIds: string[],
+  publishedIds: string[],
+  maxDistance: number,
+): Promise<NearPair[]> {
+  if (candidateIds.length === 0 || publishedIds.length === 0) return []
+  return prisma.$queryRaw<NearPair[]>`
+    SELECT c.id AS "candidateId",
+           COALESCE(c.title, c.source_title) AS "candidateTitle",
+           COALESCE(c.summary, '') AS "candidateSummary",
+           p.id AS "publishedId",
+           COALESCE(p.title, p.source_title) AS "publishedTitle",
+           COALESCE(p.summary, '') AS "publishedSummary",
+           (c.embedding <=> p.embedding) AS distance
+    FROM stories c
+    JOIN stories p ON p.id <> c.id
+    WHERE c.id IN (${Prisma.join(candidateIds)})
+      AND p.id IN (${Prisma.join(publishedIds)})
+      AND c.embedding IS NOT NULL
+      AND p.embedding IS NOT NULL
+      AND (c.embedding <=> p.embedding) < ${maxDistance}
+    ORDER BY distance
+  `
+}
+
 /** Cursor-based fetch for backfill scripts. Uses its own PrismaClient if provided. */
 export async function fetchEmbeddingBackfillBatch(
   cursor: string | undefined,

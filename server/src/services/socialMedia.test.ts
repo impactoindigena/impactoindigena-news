@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { AutoPostChannel } from './socialMedia.js'
 
 const mockPrisma = vi.hoisted(() => ({
@@ -35,8 +35,13 @@ vi.mock('../prompts/index.js', () => ({
 }))
 const mockWithheld = vi.hoisted(() => vi.fn(async (_ids: string[]) => new Set<string>()))
 vi.mock('./communityReview.js', () => ({ withheldInEnforcedVerticals: mockWithheld }))
+const mockNearPairs = vi.hoisted(() => vi.fn())
+vi.mock('../lib/vectors.js', () => ({ findNearPairs: mockNearPairs }))
+const mockConfirm = vi.hoisted(() => vi.fn())
+vi.mock('./dedup.js', () => ({ confirmDuplicates: mockConfirm }))
 
-const { findAutoPostCandidates, pickBestStoryForSocial } = await import('./socialMedia.js')
+const { findAutoPostCandidates, findRepeatedFacts, pickBestStoryForSocial } = await import('./socialMedia.js')
+const { config } = await import('../config.js')
 
 describe('findAutoPostCandidates', () => {
   beforeEach(() => {
@@ -49,6 +54,7 @@ describe('findAutoPostCandidates', () => {
     publishedStoryIds: vi.fn(
       async (storyIds: string[]) => new Set(storyIds.filter((id) => published.includes(id))),
     ),
+    publishedSince: vi.fn(async () => published),
   })
 
   it('returns empty without querying when no channel is enabled', async () => {
@@ -132,6 +138,146 @@ describe('findAutoPostCandidates', () => {
 
     expect(await findAutoPostCandidates(25, [bluesky])).toEqual([])
     expect(bluesky.publishedStoryIds).not.toHaveBeenCalled()
+  })
+})
+
+// B54, 22-dic-2026: del 18 al 22-dic, 6 de los 9 posts de Instagram contaron dos
+// hechos, cada uno con una nota distinta. El canal solo sabia no repetir la nota.
+describe('findRepeatedFacts', () => {
+  const DIAS = config.socialAutoPost.repeatWindowDays
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockNearPairs.mockReset().mockResolvedValue([])
+    mockConfirm.mockReset().mockResolvedValue([])
+    config.socialAutoPost.repeatWindowDays = DIAS
+  })
+  afterEach(() => { config.socialAutoPost.repeatWindowDays = DIAS })
+
+  const canal = (name: string, recientes: string[]): AutoPostChannel => ({
+    name,
+    publishedStoryIds: vi.fn(async () => new Set<string>()),
+    publishedSince: vi.fn(async () => recientes),
+  })
+  const par = (candidateId: string, publishedId: string, distance = 0.1) => ({
+    candidateId, candidateTitle: `T ${candidateId}`, candidateSummary: `R ${candidateId}`,
+    publishedId, publishedTitle: `T ${publishedId}`, publishedSummary: `R ${publishedId}`, distance,
+  })
+  const plano = (m: Map<string, Set<string>>) => Object.fromEntries([...m].map(([k, v]) => [k, [...v]]))
+
+  it('saca la candidata que cuenta un hecho ya publicado', async () => {
+    mockNearPairs.mockResolvedValue([par('yaqui-2', 'yaqui-1')])
+    mockConfirm.mockResolvedValue([{ id: 'yaqui-1', isDuplicate: true, reason: 'mismo decreto' }])
+
+    const r = await findRepeatedFacts(['yaqui-2', 'otra'], [canal('instagram', ['yaqui-1'])])
+
+    expect(plano(r)).toEqual({ instagram: ['yaqui-2'] })
+    expect(mockConfirm).toHaveBeenCalledWith(
+      { title: 'T yaqui-2', summary: 'R yaqui-2' },
+      [{ id: 'yaqui-1', title: 'T yaqui-1', summary: 'R yaqui-1' }],
+    )
+  })
+
+  // El parecido solo acota. Dos lideresas asesinadas quedan a 0.22, tan cerca como
+  // dos notas de la misma muerte: sacar por parecido callaria una noticia.
+  it('deja la que se parece mucho pero cuenta otro hecho', async () => {
+    mockNearPairs.mockResolvedValue([par('nasa', 'senu', 0.05)])
+    mockConfirm.mockResolvedValue([{ id: 'senu', isDuplicate: false, reason: 'otra victima' }])
+
+    const r = await findRepeatedFacts(['nasa'], [canal('instagram', ['senu'])])
+
+    expect(plano(r)).toEqual({ instagram: [] })
+  })
+
+  it('basta con que repita una de las publicadas que se le parecen, y pregunta una vez por candidata', async () => {
+    mockNearPairs.mockResolvedValue([par('c', 'p1', 0.1), par('c', 'p2', 0.2), par('d', 'p1', 0.3)])
+    mockConfirm.mockImplementation(async (origen: { title: string }) => origen.title === 'T c'
+      ? [{ id: 'p1', isDuplicate: false, reason: '' }, { id: 'p2', isDuplicate: true, reason: '' }]
+      : [{ id: 'p1', isDuplicate: false, reason: '' }])
+
+    const r = await findRepeatedFacts(['c', 'd'], [canal('instagram', ['p1', 'p2'])])
+
+    expect(plano(r)).toEqual({ instagram: ['c'] })
+    expect(mockConfirm).toHaveBeenCalledTimes(2)
+    expect(mockConfirm.mock.calls[0][1].map((p: { id: string }) => p.id)).toEqual(['p1', 'p2'])
+  })
+
+  it('la saca solo en el canal que ya lo conto', async () => {
+    mockNearPairs.mockResolvedValue([par('c', 'p1')])
+    mockConfirm.mockResolvedValue([{ id: 'p1', isDuplicate: true, reason: '' }])
+
+    const r = await findRepeatedFacts(['c'], [canal('instagram', ['p1']), canal('linkedin', ['p9'])])
+
+    expect(plano(r)).toEqual({ instagram: ['c'], linkedin: [] })
+  })
+
+  it('compara con lo que cada canal publico en la ventana, sin repetir notas, y con el tope de distancia', async () => {
+    const instagram = canal('instagram', ['p1', 'p2']); const linkedin = canal('linkedin', ['p1'])
+    const antes = Date.now()
+
+    await findRepeatedFacts(['c'], [instagram, linkedin])
+
+    for (const c of [instagram, linkedin]) {
+      const desde = vi.mocked(c.publishedSince).mock.calls[0][0].getTime()
+      expect(Math.abs(antes - DIAS * 86_400_000 - desde)).toBeLessThan(5_000)
+    }
+    expect(mockNearPairs).toHaveBeenCalledWith(['c'], ['p1', 'p2'], config.socialAutoPost.repeatMaxDistance)
+  })
+
+  it('sin nada parecido no le pregunta nada al modelo', async () => {
+    const r = await findRepeatedFacts(['c'], [canal('instagram', ['p1'])])
+
+    expect(plano(r)).toEqual({ instagram: [] })
+    expect(mockConfirm).not.toHaveBeenCalled()
+  })
+
+  // Un post repetido es mejor que un canal callado.
+  it('si el modelo falla con una candidata, esa queda disponible y las demas se revisan igual', async () => {
+    mockNearPairs.mockResolvedValue([par('falla', 'p1'), par('repite', 'p1')])
+    mockConfirm.mockImplementation(async (origen: { title: string }) => {
+      if (origen.title === 'T falla') throw new Error('el modelo no respondio')
+      return [{ id: 'p1', isDuplicate: true, reason: '' }]
+    })
+
+    const r = await findRepeatedFacts(['falla', 'repite'], [canal('instagram', ['p1'])])
+
+    expect(plano(r)).toEqual({ instagram: ['repite'] })
+  })
+
+  // Con Haiku, 3 de 30 traducciones vinieron con el JSON roto (23-nov-2026).
+  it('reintenta una respuesta del modelo mal formada', async () => {
+    vi.useFakeTimers()
+    try {
+      mockNearPairs.mockResolvedValue([par('c', 'p1')])
+      mockConfirm
+        .mockRejectedValueOnce(Object.assign(new Error('mal formada'), { lc_error_code: 'OUTPUT_PARSING_FAILURE' }))
+        .mockResolvedValueOnce([{ id: 'p1', isDuplicate: true, reason: '' }])
+
+      const pendiente = findRepeatedFacts(['c'], [canal('instagram', ['p1'])])
+      await vi.runAllTimersAsync()
+
+      expect(plano(await pendiente)).toEqual({ instagram: ['c'] })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // Lo dicho al director: 7 dias. Y el tope de distancia solo acota lo que se le
+  // pregunta al modelo: las repeticiones medidas llegan a 0.27.
+  it('por defecto mira 7 dias y pregunta por todo lo que pudo ser una repeticion', () => {
+    expect(DIAS).toBe(7)
+    expect(config.socialAutoPost.repeatMaxDistance).toBeGreaterThanOrEqual(0.3)
+  })
+
+  it.each([0, -1, NaN])('con la ventana en %s queda apagado: ni consulta ni modelo', async (dias) => {
+    config.socialAutoPost.repeatWindowDays = dias
+    const instagram = canal('instagram', ['p1'])
+
+    const r = await findRepeatedFacts(['c'], [instagram])
+
+    expect(plano(r)).toEqual({ instagram: [] })
+    expect(instagram.publishedSince).not.toHaveBeenCalled()
+    expect(mockNearPairs).not.toHaveBeenCalled()
   })
 })
 

@@ -21,6 +21,8 @@ use "./authentication.allium" as auth
 config {
     lookback_hours: Integer = 25
     post_delay: Duration = 2.seconds
+    repeat_window: Duration = 7.days                     -- 0 turns the check off
+    repeat_max_distance: Decimal = 0.35                  -- cosine; narrows, never decides
 
     -- Credential renewal (Instagram is the only self-renewing channel)
     token_refresh_threshold: Duration = 15.days
@@ -180,7 +182,35 @@ rule FindCandidates {
     -- nothing (fails closed).
 
     if candidates.count > 0:
-        ensures: PickBestStory(candidates, enabled_channels)
+        ensures: ExcludeRepeatedFacts(candidates, enabled_channels)
+}
+
+rule ExcludeRepeatedFacts {
+    -- B54 (2026-12-22). A channel does not tell again a fact it already told,
+    -- even when the candidate is a different story. Before, "already posted"
+    -- meant the same story: 6 of the 9 Instagram posts of 18 to 22-dic told two
+    -- facts (a leader's death and a land decree), each time with another story.
+    when: ExcludeRepeatedFacts(candidates, channels)
+
+    let recent(channel) = SocialPost
+        where channel = channel.name and status = published
+        and published_at >= now - config.repeat_window
+    -- `rejected` does not count here: nobody saw that post.
+    let repeated(channel) = candidates where recent(channel).any(post =>
+        distance(this, post.story) < config.repeat_max_distance
+        and LLM.same_event(this, post.story)
+    )
+    -- The distance only says what to compare. Two different killings can be as
+    -- close as two obituaries of the same person, so it never excludes a story
+    -- by itself. same_event is the dedup criterion (dedup.allium): a later
+    -- development of the same matter is another event and can go out.
+    -- If same_event fails for a candidate, it stays available (fails open): a
+    -- repeated post is better than a silent channel.
+
+    let eligible = candidates where channels.any(ch => this not in repeated(ch))
+    if eligible.count > 0:
+        ensures: PickBestStory(eligible, channels)
+    -- Otherwise the run posts nothing.
 }
 
 rule PickBestStory {
@@ -192,7 +222,12 @@ rule PickBestStory {
     let pick = LLM.pick_best_for_social(candidates)
 
     for channel in channels:
-        if not exists SocialPost
+        -- The shared pick repeats a fact only on this channel: the channel
+        -- picks its own among its remaining candidates, or skips the run if it
+        -- has none. The other channels keep the shared pick.
+        if pick in repeated(channel):
+            ensures: GenerateDraft(LLM.pick_best_for_social(remaining(channel)), channel)
+        else if not exists SocialPost
             where story = pick and channel = channel.name
                 and status in done_statuses(channel):
             ensures: GenerateDraft(pick, channel)
@@ -213,6 +248,7 @@ rule NextCandidateAfterRejection {
     requires: attempts(channel, this run) < config.tries_per_channel  -- default 3
     let remaining = candidates
         where not tried(channel, this run)
+        and this not in repeated(channel)
         and not exists SocialPost where story = this
             and channel = channel.name and status in done_statuses(channel)
     requires: remaining.count > 0

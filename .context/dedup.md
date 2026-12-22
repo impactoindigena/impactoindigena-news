@@ -108,7 +108,7 @@ In `server/src/config.ts` under `dedup`:
 ## Modifying the Dedup Logic
 
 - **Change candidate selection:** Edit `findNearestCandidates()` in `dedup.ts` -- adjust the SQL query, time window, or add distance thresholds
-- **Change LLM confirmation:** Edit prompt in `prompts/dedup.ts` and schema in `schemas/llm.ts`
+- **Change LLM confirmation:** Edit prompt in `prompts/dedup.ts` and schema in `schemas/llm.ts`. `confirmDuplicates()` has a second user since 22-dic-2026: the auto-post asks it whether a candidate tells a fact a social channel already published (`findRepeatedFacts()` in `socialMedia.ts`, see `mastodon.md`). Measure both uses before changing it
 - **Change primary selection:** Edit `updatePrimary()` in `dedup.ts` -- modify the sort comparator
 - **Change auto-reject behavior:** Edit `autoRejectNonPrimary()` in `dedup.ts`. Accepts `{ includePublished?: boolean }` option -- automatic pipeline preserves published stories, but admin-initiated actions (manual cluster creation, set primary, merge) pass `includePublished: true` to reject published non-primary members.
 - **Dissolve a cluster:** `dissolveCluster()` in `story.ts` -- restores rejected members to `analyzed`, removes all `clusterId` references, deletes the cluster record

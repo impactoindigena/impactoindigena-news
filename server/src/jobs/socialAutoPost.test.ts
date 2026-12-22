@@ -24,6 +24,7 @@ const mockPrisma = vi.hoisted(() => ({
 
 const mockSocial = vi.hoisted(() => ({
   findAutoPostCandidates: vi.fn(),
+  findRepeatedFacts: vi.fn(),
   pickBestStoryForSocial: vi.fn(),
 }))
 
@@ -68,6 +69,7 @@ describe('runSocialAutoPost', () => {
     }
     for (const table of Object.values(mockPrisma)) table.findMany.mockResolvedValue([])
     mockSocial.findAutoPostCandidates.mockResolvedValue([])
+    mockSocial.findRepeatedFacts.mockResolvedValue(new Map())
   })
 
   it('does nothing when no channel is enabled', async () => {
@@ -186,6 +188,115 @@ describe('runSocialAutoPost', () => {
 
     expect(mockWithheld).toHaveBeenCalledTimes(1)
     expect(mockChannels.linkedin.publishPost).toHaveBeenCalledWith('post-1')
+  })
+
+  // B54, 22-dic-2026: un canal no vuelve a contar un hecho que ya publicó, aunque
+  // la candidata sea otra nota.
+  describe('hechos ya publicados (B54)', () => {
+    /** Sin esperar de verdad los 2 s que el trabajo deja entre canales. */
+    const correr = async () => {
+      const corrida = runSocialAutoPost()
+      await vi.runAllTimersAsync()
+      await corrida
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      mockConfig.config.instagram.autoPost.enabled = true
+      mockSocial.findAutoPostCandidates.mockResolvedValue(['repite', 'nueva', 'otra'])
+      mockSocial.pickBestStoryForSocial.mockResolvedValue({ storyId: 'nueva', reasoning: 'best' })
+      mockChannels.instagram.generateDraft.mockResolvedValue({ id: 'ig-1', status: 'draft' })
+      mockChannels.instagram.publishPost.mockResolvedValue(undefined)
+      mockChannels.linkedin.generateDraft.mockResolvedValue({ id: 'li-1' })
+      mockChannels.linkedin.publishPost.mockResolvedValue(undefined)
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      mockSocial.pickBestStoryForSocial.mockReset()
+      mockChannels.instagram.generateDraft.mockReset()
+      mockChannels.linkedin.generateDraft.mockReset()
+    })
+
+    it('el modelo elige entre las que no repiten', async () => {
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['repite'])]]))
+
+      await correr()
+
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenCalledTimes(1)
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenCalledWith(['nueva', 'otra'])
+      expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-1', { esperar: true })
+    })
+
+    it('si todas repiten, no elige ni publica', async () => {
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['repite', 'nueva', 'otra'])]]))
+
+      await correr()
+
+      expect(mockSocial.pickBestStoryForSocial).not.toHaveBeenCalled()
+      expect(mockChannels.instagram.generateDraft).not.toHaveBeenCalled()
+    })
+
+    it('si la elegida repite solo en un canal, ese canal elige otra y los demás publican la elegida', async () => {
+      mockConfig.config.linkedin.autoPost.enabled = true
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['repite'])], ['linkedin', new Set<string>()]]))
+      mockSocial.pickBestStoryForSocial
+        .mockResolvedValueOnce({ storyId: 'repite', reasoning: 'best' })
+        .mockResolvedValueOnce({ storyId: 'otra', reasoning: 'next' })
+
+      await correr()
+
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenNthCalledWith(1, ['repite', 'nueva', 'otra'])
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenNthCalledWith(2, ['nueva', 'otra'])
+      expect(mockChannels.instagram.generateDraft).toHaveBeenCalledTimes(1)
+      expect(mockChannels.instagram.generateDraft).toHaveBeenCalledWith('otra', { esperar: true })
+      expect(mockChannels.linkedin.generateDraft).toHaveBeenCalledWith('repite')
+    })
+
+    it('un canal sin candidatas propias se salta, y los demás publican', async () => {
+      mockConfig.config.linkedin.autoPost.enabled = true
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['repite', 'nueva', 'otra'])]]))
+
+      await correr()
+
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenCalledTimes(1)
+      expect(mockChannels.instagram.generateDraft).not.toHaveBeenCalled()
+      expect(mockChannels.linkedin.publishPost).toHaveBeenCalledWith('li-1')
+    })
+
+    it('tras un rechazo de los candados tampoco vuelve a una que repite', async () => {
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['repite'])]]))
+      mockSocial.pickBestStoryForSocial
+        .mockResolvedValueOnce({ storyId: 'nueva', reasoning: 'best' })
+        .mockResolvedValueOnce({ storyId: 'otra', reasoning: 'next' })
+      mockChannels.instagram.generateDraft
+        .mockResolvedValueOnce({ id: 'ig-1', status: 'rejected' })
+        .mockResolvedValueOnce({ id: 'ig-2', status: 'draft' })
+
+      await correr()
+
+      expect(mockSocial.pickBestStoryForSocial).toHaveBeenNthCalledWith(2, ['otra'])
+      expect(mockChannels.instagram.publishPost).toHaveBeenCalledWith('ig-2', { esperar: true })
+    })
+
+    // Lo rechazado por los candados nadie lo vio: su hecho no está contado.
+    it('cada canal responde qué publicó desde una fecha, y lo rechazado no cuenta', async () => {
+      mockConfig.config.linkedin.autoPost.enabled = true
+      mockPrisma.instagramPost.findMany.mockResolvedValue([{ storyId: 'p1' }])
+      mockPrisma.linkedInPost.findMany.mockResolvedValue([{ storyId: 'p2' }])
+      mockSocial.findAutoPostCandidates.mockResolvedValue(['nueva'])
+      mockSocial.findRepeatedFacts.mockResolvedValue(new Map([['instagram', new Set(['nueva'])], ['linkedin', new Set(['nueva'])]]))
+      await correr()
+
+      const [, canales] = mockSocial.findRepeatedFacts.mock.calls[0]
+      const desde = new Date('2026-12-15T09:00:00Z')
+      expect(await Promise.all(canales.map((c: { publishedSince: (d: Date) => Promise<string[]> }) => c.publishedSince(desde)))).toEqual([['p1'], ['p2']])
+      for (const tabla of [mockPrisma.instagramPost, mockPrisma.linkedInPost]) {
+        expect(tabla.findMany).toHaveBeenCalledWith({
+          where: { status: { in: ['published'] }, publishedAt: { gte: desde } },
+          select: { storyId: true },
+        })
+      }
+    })
   })
 
   // Decisión del director, 25-oct-2026: Instagram arma el carrusel desde el

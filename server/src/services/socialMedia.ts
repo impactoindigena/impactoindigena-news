@@ -7,17 +7,24 @@ import { buildBlueskyPickBestPrompt } from '../prompts/index.js'
 import type { StoryForBlueskyPick } from '../prompts/index.js'
 import { blueskyPickBestSchema } from '../schemas/bluesky.js'
 import { withheldInEnforcedVerticals } from './communityReview.js'
+import { confirmDuplicates } from './dedup.js'
+import { findNearPairs } from '../lib/vectors.js'
+import type { NearPair } from '../lib/vectors.js'
+import { isRetryableLLMError, withRetry } from '../lib/retry.js'
 
 const log = createLogger('social-media')
 
 /**
  * The slice of a channel that candidate selection needs: which of these
- * stories it has already published. The caller owns the channel list, so
- * selection can never drift from the set of channels that will be posted to.
+ * stories it has already published, and what it has published lately. The
+ * caller owns the channel list, so selection can never drift from the set of
+ * channels that will be posted to.
  */
 export interface AutoPostChannel {
   name: string
   publishedStoryIds: (storyIds: string[]) => Promise<Set<string>>
+  /** Lo que el canal mostro desde `since`: contra eso se mira si una candidata repite un hecho. */
+  publishedSince: (since: Date) => Promise<string[]>
 }
 
 /**
@@ -72,6 +79,62 @@ export async function findAutoPostCandidates(
   )
 
   return storyIds.filter((id) => postedPerChannel.some((posted) => !posted.has(id)))
+}
+
+/**
+ * Por canal, las candidatas que cuentan un hecho que ese canal ya publico en los
+ * ultimos `config.socialAutoPost.repeatWindowDays` dias (B54, 22-dic-2026).
+ *
+ * El canal solo sabia no repetir la misma NOTA. Del 18 al 22-dic, 6 de los 9
+ * posts de Instagram contaron dos hechos (la muerte de Raoni y el decreto que
+ * devuelve tierras al pueblo yaqui), cada uno con una nota distinta.
+ *
+ * Tres pasos: la distancia entre huellas dice QUE comparar, el modelo dice si es
+ * el mismo hecho y el codigo saca la candidata. El criterio es el del agrupador
+ * (`confirmDuplicates`): una novedad sobre el mismo asunto no es una repeticion.
+ *
+ * Si el modelo falla con una candidata, queda disponible y se registra: un post
+ * repetido es mejor que un canal callado.
+ */
+export async function findRepeatedFacts(
+  storyIds: string[],
+  channels: AutoPostChannel[],
+): Promise<Map<string, Set<string>>> {
+  const repetidas = new Map(channels.map((channel) => [channel.name, new Set<string>()]))
+  const { repeatWindowDays, repeatMaxDistance } = config.socialAutoPost
+  if (!(repeatWindowDays > 0) || storyIds.length === 0) return repetidas
+
+  const since = new Date(Date.now() - repeatWindowDays * 24 * 60 * 60 * 1000)
+  const publicadas = await Promise.all(
+    channels.map(async (channel) => ({ canal: channel.name, ids: new Set(await channel.publishedSince(since)) })),
+  )
+  const todas = [...new Set(publicadas.flatMap(({ ids }) => [...ids]))]
+
+  const porCandidata = new Map<string, NearPair[]>()
+  for (const par of await findNearPairs(storyIds, todas, repeatMaxDistance)) {
+    porCandidata.set(par.candidateId, [...(porCandidata.get(par.candidateId) ?? []), par])
+  }
+
+  for (const [storyId, pares] of porCandidata) {
+    try {
+      const veredictos = await withRetry(() => confirmDuplicates(
+        { title: pares[0].candidateTitle, summary: pares[0].candidateSummary },
+        pares.map((par) => ({ id: par.publishedId, title: par.publishedTitle, summary: par.publishedSummary })),
+      ), { retryOn: isRetryableLLMError })
+      const iguales = veredictos.filter((v) => v.isDuplicate)
+      if (iguales.length === 0) continue
+      const canales = publicadas.filter(({ ids }) => iguales.some((v) => ids.has(v.id))).map(({ canal }) => canal)
+      for (const canal of canales) repetidas.get(canal)?.add(storyId)
+      log.info(
+        { storyId, title: pares[0].candidateTitle, repeats: iguales.map((v) => v.id), channels: canales, reason: iguales[0].reason },
+        'candidate tells a fact already published; excluded from auto-post on those channels',
+      )
+    } catch (err) {
+      log.warn({ err, storyId }, 'could not check whether the candidate repeats a published fact; it stays available')
+    }
+  }
+
+  return repetidas
 }
 
 /**

@@ -39,6 +39,7 @@ Mastodon posts are limited to 500 characters (configurable via `MASTODON_CHAR_LI
 To avoid duplicating story selection and post generation across channels, shared logic lives in `server/src/services/socialMedia.ts`:
 
 - **`findAutoPostCandidates(lookbackHours)`** — Finds published stories not yet posted to ALL enabled channels. A story posted to Bluesky but not Mastodon is still a candidate.
+- **`findRepeatedFacts(storyIds, channels)`** — Per channel, the candidates that tell a fact that channel already published in the last 7 days, even with another story (B54). See «Repeated facts» below.
 - **`pickBestStoryForSocial(storyIds)`** — Platform-agnostic LLM picker, reuses the Bluesky pick-best prompt (criteria are universal: timeliness, emotional appeal, shareability).
 
 The unified `social_auto_post` job (`server/src/jobs/socialAutoPost.ts`) uses a channel adapter pattern: it finds candidates once, picks a best story once, then iterates over enabled channels to generate and publish posts. Each channel has its own text generation (different constraints) and publishing logic.
@@ -67,9 +68,31 @@ The `social_auto_post` job replaces per-channel auto-post jobs:
 
 1. Finds stories published in the last N hours (`SOCIAL_LOOKBACK_HOURS`, default 25)
 2. Excludes stories posted to ALL enabled channels
-3. Uses LLM to pick the best candidate (one pick for all channels)
-4. For each enabled channel: generates platform-specific text and publishes
-5. Continues to next channel on failure (one channel failing doesn't block others)
+3. Excludes, per channel, the stories that tell a fact the channel already published (see below). If none is left, the run posts nothing
+4. Uses LLM to pick the best candidate (one pick for all channels). A channel where that pick repeats a fact picks its own among its remaining candidates
+5. For each enabled channel: generates platform-specific text and publishes
+6. Continues to next channel on failure (one channel failing doesn't block others)
+
+#### Repeated facts (B54, 22-dic-2026)
+
+The channel only knew not to repeat the same **story**. From 18 to 22-dic, 6 of the 9 Instagram posts told two facts (the death of Raoni and the decree that returns land to the Yaqui people), each time with another story from the site.
+
+How it works, in `findRepeatedFacts()`:
+
+1. `findNearPairs()` (`lib/vectors.ts`) compares the stored embedding of each candidate with those of the stories each channel published in the window, and keeps the pairs under `repeatMaxDistance`. No model call.
+2. `confirmDuplicates()` (the dedup step, same prompt) says which of those stories report the same event as the candidate. One question per candidate with something near: 3 to 9 per run.
+3. The code removes the candidate from the channels that published that story. A `rejected` post does not count: nobody saw it.
+
+If the model fails on a candidate (after `withRetry`), that candidate stays available and the log says so.
+
+**Why not the distance alone, and why not a prompt of its own.** Measured on 22-dic with the public texts of 277 stories (7 to 22-dic), without touching the database. 114 pairs were rated without looking at their distance:
+
+- Every pair that tells the same fact is under 0.30 (the farthest, 0.27). But so are different facts: the killings of two different women leaders at 0.22, a bill being protested and the same bill passed at 0.17. Cutting by distance would silence news.
+- The dedup criterion caught 12 of 16 repeats and wrongly flagged 1 of 78 different facts (`gpt-4.1-mini`, the local model). Haiku 5.5, given the same rules by an agent, not through the API: 13 of 16, and 1 of the 24 closest different facts.
+- A prompt written for this case («which posts already told the main fact») caught 15 of 16 but wrongly flagged 21 of 78, one of those two killings among them. Discarded.
+- Replaying the eight real runs, both models remove the four posts that repeated a fact. The new developments stay available: the court ruling every time, a relative's statement in at least 2 of 3 passes.
+
+**Known limits.** A funeral or a tribute counts as another event, so it can still go out after the death. The site itself keeps publishing several stories about the same fact: this only filters social channels, and only the automated job (a person choosing in the panel is not filtered). It adds 3,000 to 6,400 tokens per run, at most 1.36 times what a run used; the token alert fires at 2 times the median.
 
 ### Metrics Polling
 
@@ -116,6 +139,8 @@ All settings in `server/src/config.ts`:
 |---------|---------|---------|-------------|
 | `lookbackHours` | `SOCIAL_LOOKBACK_HOURS` | `25` | Hours to look back for auto-post candidates |
 | `pickModelTier` | — | `medium` | LLM model tier for story picking |
+| `repeatWindowDays` | `SOCIAL_REPEAT_WINDOW_DAYS` | `7` | Days a channel does not tell the same fact again (B54). `0` turns it off |
+| `repeatMaxDistance` | `SOCIAL_REPEAT_MAX_DISTANCE` | `0.35` | Cosine distance under which the model is asked whether two stories tell the same fact |
 
 ## API Endpoints
 
