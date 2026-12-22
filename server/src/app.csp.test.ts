@@ -73,3 +73,57 @@ describe('CSP del servidor: R2 en connect-src', () => {
     expect(r2ConnectOrigin('https://pub-x.r2.dev/carpeta')).toBe('https://pub-x.r2.dev')
   })
 })
+
+// Las fichas (`/stories/*`) las arma este servidor, y la Function de Cloudflare no
+// reemplaza una CSP que ya viene puesta: el lector de una ficha recibe la de acá,
+// no la de `_headers`. Hasta el 22-dic-2026 helmet dejaba su valor por defecto en
+// `font-src` (`'self' https: data:`), así que la página más leída del sitio podía
+// cargar una fuente tipográfica de cualquier origen y las estáticas no.
+//
+// Qué deja salir el sitio lo fija `client/src/lib/terceros.test.ts`, que lo ata a
+// la tabla de encargados de la Política de Privacidad. Acá solo se exige que el
+// servidor no abra más que eso.
+function fuentesPorDirectiva(csp: string): Record<string, string[]> {
+  const mapa: Record<string, string[]> = {}
+  for (const parte of csp.split(';')) {
+    const [nombre, ...fuentes] = parte.trim().split(/\s+/)
+    if (nombre) mapa[nombre] = fuentes
+  }
+  return mapa
+}
+
+/** Lo que una directiva deja salir a otros orígenes; si falta, vale `default-src`. */
+function salidas(mapa: Record<string, string[]>, directiva: string): string[] {
+  const fuentes = mapa[directiva] ?? mapa['default-src'] ?? []
+  return fuentes.filter((f) => !f.startsWith("'") && f !== 'data:' && f !== 'blob:')
+}
+
+describe('CSP del servidor: no deja salir a terceros nada que el sitio no deje', () => {
+  it('cada directiva de carga abre, a lo más, lo mismo que la del sitio', async () => {
+    process.env.R2_PUBLIC_URL = `${r2DelSitio}/`
+    vi.resetModules()
+    const { default: app } = await import('./app.js')
+    const res = await request(app).get('/api/nonexistent-route')
+
+    const servidor = fuentesPorDirectiva(res.headers['content-security-policy'])
+    const sitio = fuentesPorDirectiva(cspDelSitio)
+    const deCarga = [...new Set([...Object.keys(servidor), ...Object.keys(sitio)])].filter((d) => d.endsWith('-src'))
+    expect(deCarga).toContain('font-src')
+
+    const deMas = deCarga.flatMap((directiva) => {
+      const permitidas = salidas(sitio, directiva)
+      return salidas(servidor, directiva)
+        .filter((fuente) => !permitidas.includes(fuente))
+        .map((fuente) => `${directiva} ${fuente}`)
+    })
+    expect(deMas).toEqual([])
+  })
+
+  it('control: una directiva más abierta que la del sitio se nota', () => {
+    const sitio = fuentesPorDirectiva("default-src 'self'; font-src 'self'; img-src 'self' data: https:")
+    const abierta = fuentesPorDirectiva("default-src 'self'; font-src 'self' https: data:; img-src 'self' data: https:")
+    expect(salidas(abierta, 'font-src').filter((f) => !salidas(sitio, 'font-src').includes(f))).toEqual(['https:'])
+    // Una directiva que falta hereda `default-src`: no abre nada por omisión.
+    expect(salidas(sitio, 'frame-src')).toEqual([])
+  })
+})

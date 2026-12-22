@@ -64,6 +64,11 @@ app.use(helmet({
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "https:"],
+      // Sin esta línea helmet pone su valor por defecto, `'self' https: data:`, y
+      // las fichas (`/stories/*`, que arma este servidor) podían cargar una fuente
+      // tipográfica de cualquier origen. Las fuentes las sirve el propio sitio,
+      // igual que en las páginas estáticas (`client/public/_headers`).
+      fontSrc: ["'self'"],
       connectSrc: r2Origin ? ["'self'", r2Origin] : ["'self'"],
     }
   },
