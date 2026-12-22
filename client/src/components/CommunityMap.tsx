@@ -5,8 +5,13 @@
  * main bundle small. The parent page lazy-imports this component so Leaflet's
  * ~150KB only loads when the map page is visited.
  *
- * Leaflet's default icon images break under Vite because the bundler rewrites
- * asset URLs. We override the icon URL to use the CDN copy instead.
+ * El mapa dibuja solo `CircleMarker` (un círculo SVG, sin imagen), así que el
+ * ícono por defecto de Leaflet no se usa. Hasta el 22-dic-2026 este archivo lo
+ * apuntaba a `unpkg.com`: nunca se pidió nada ahí, pero dejaba escrito en el
+ * cliente un tercero que la Política de Privacidad no declara. Si algún día se
+ * agrega un `<Marker>`, sus imágenes se importan de `leaflet/dist/images/` para
+ * que las sirva el propio sitio: un origen externo que recibe la IP del lector
+ * tiene que estar en la tabla de encargados de la Política.
  */
 import { useEffect } from 'react'
 import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from 'react-leaflet'
@@ -14,15 +19,6 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Link } from 'react-router-dom'
 import type { Community, CommunityType } from '@shared/types'
-
-// Fix Leaflet's broken default icon paths under Vite
-// (Leaflet tries to load images relative to the JS file, but Vite hashes them)
-delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-})
 
 // Color palette matching the directory page legend
 const DOT_COLORS: Record<CommunityType, string> = {
