@@ -306,17 +306,19 @@ function IssueSection({
          *
          * `loading="lazy"`: sin él, el teléfono bajaba las ocho (97 KB) aunque
          * no muestra ninguna. La caja es `hidden md:block`, y un <img> dentro
-         * de un `display: none` se descarga igual, salvo que sea lazy. Medido
-         * el 22-dic-2026 en producción: las ocho se pedían al cargar, junto con
-         * el hero. En escritorio ahora baja cada una al acercarse su sección.
+         * de un `display: none` se descarga igual, salvo que sea lazy. Y va
+         * antes de `src`: escrito después no servía, y las ocho se siguieron
+         * bajando en producción con el atributo puesto (22-dic-2026, ver
+         * `lib/imagenes-diferidas.test.ts`). En escritorio baja cada una al
+         * acercarse su sección.
          */}
         <div className="absolute -left-12 top-[140px] -z-10 pointer-events-none select-none hidden md:block w-[200px] h-[200px]">
           <img
+            loading="lazy"
             src={`/illustrations/${issue.slug}.png`}
             alt=""
             width={400}
             height={400}
-            loading="lazy"
             decoding="async"
             className="opacity-[0.18] w-full h-full"
           />

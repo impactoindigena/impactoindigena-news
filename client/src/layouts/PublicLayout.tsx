@@ -691,7 +691,7 @@ function PublicLayoutInner() {
           {/* Colofon — el medio hablando antes que el indice de enlaces */}
           <div className="max-w-2xl">
             <Link to="/" className="inline-flex items-center gap-2.5 mb-4 text-white hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-500 rounded">
-              <img src="/images/logo-estrella-112.png" alt="" aria-hidden="true" width={96} height={96} loading="lazy" className="h-9 w-9 shrink-0" />
+              <img loading="lazy" src="/images/logo-estrella-112.png" alt="" aria-hidden="true" width={96} height={96} className="h-9 w-9 shrink-0" />
               {/* El logotipo del grupo sobre el pie oscuro: «News» en #A7E3BF, 12:1 sobre #1C1917. */}
               <span className="brand-nombre text-white" style={{ fontSize: '22px', color: '#FFFFFF' }}>
                 Impacto Indígena <span style={{ color: '#A7E3BF' }}>News</span>

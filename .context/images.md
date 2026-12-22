@@ -85,6 +85,14 @@ Each preset has two orientations:
 3. Check what was generated: `npm run images:info`
 4. Use the appropriate variant in your component
 
+## Lazy Images: `loading` Goes Before `src`
+
+In JSX, write `loading="lazy"` before `src` and `srcSet`. React 18 sets the attributes in prop order, so with `src` first the browser requests the image before it reads `loading`. The attribute still ends up in the DOM, so the page looks right.
+
+It only happens on prerendered pages, which React re-creates at startup. Measured on the published home on 2026-12-22 (phone): opening it downloaded 20 card photos (1.5 MB) and the 8 section illustrations; with the order fixed, 2 photos and no illustrations. To test how images load, use the `voces-dist` artifact built by GitHub: a local build may leave the home without its prerendered cards, and there the bug does not show.
+
+`client/src/lib/imagenes-diferidas.test.ts` fails if a deferred `<img>` has `loading` after `src` or `srcSet`. React 19 sets both last on its own, so the rule can go once the client moves to it.
+
 ## Retina/HiDPI Support
 
 Preset sizes are chosen to support 2x retina displays:
