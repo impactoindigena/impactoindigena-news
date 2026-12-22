@@ -105,7 +105,7 @@ Daily at 02:30 (`America/Santiago`), enabled by default. A run that ends well me
 1. Skips if Instagram is not configured
 2. Reads `getTokenStatus()`; with no known expiry (first run, token still from the env var) it refreshes immediately to start tracking one
 3. If more than `INSTAGRAM_TOKEN_REFRESH_THRESHOLD_DAYS` remain, it does not refresh (that would waste quota, since each call extends from today): it asks Meta whether the token works, with `verifyAccessToken()`
-4. If the token already expired, throws so the alert goes out (a dead token cannot be refreshed)
+4. If the token already expired (`daysLeft` below zero), throws so the alert goes out (a dead token cannot be refreshed). `daysLeft` is floored, so zero means hours left: that day it still tries to refresh
 5. Otherwise refreshes and stores the new token plus its expiry
 
 `verifyAccessToken()` is `GET https://graph.instagram.com/me?fields=user_id,username` with the token from `getAccessToken()`, a 15 s timeout and two retries. It carries no version, like the refresh call: it is the call run by hand against the real token on 18-dic-2026 (it answered `user_id`, `username` and `id`, not wrapped in `data` as Meta's reference shows; both shapes are read). Both failures throw, so both send the alert, but they say different things:

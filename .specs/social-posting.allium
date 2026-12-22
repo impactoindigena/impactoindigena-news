@@ -506,8 +506,11 @@ rule RefreshInstagramToken {
         ensures: RenewInstagramToken()
 
     -- Already dead: renewal is impossible, fail loudly so the
-    -- channel alert fires and a human mints a new token.
-    else if token.days_left <= 0:
+    -- channel alert fires and a human mints a new token. days_left is
+    -- floored, so zero is a token with hours left, not a dead one: it
+    -- falls through and gets a renewal attempt like any other day
+    -- inside the threshold.
+    else if token.days_left < 0:
         ensures: reject("Token expired, automatic refresh no longer possible")
 
     -- Not due for renewal, so nothing else would ask the platform today.

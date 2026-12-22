@@ -72,6 +72,28 @@ describe('runInstagramRefreshToken', () => {
     expect(mockLib.refreshAccessToken).not.toHaveBeenCalled()
   })
 
+  // Los días se redondean hacia abajo (`getTokenStatus`): con cero al token le
+  // quedan horas y Meta todavía lo renueva. Darlo por vencido ese día pedía una
+  // rotación a mano que la corrida podía evitar sola, y el aviso decía «venció
+  // hace 0 días» de un token que seguía vivo.
+  it('el último día de vida todavía intenta renovar: cero días no es vencido', async () => {
+    mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 0, source: 'db' })
+
+    await runInstagramRefreshToken()
+
+    expect(mockLib.refreshAccessToken).toHaveBeenCalledTimes(1)
+    expect(mockLib.verifyAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('vencido en las últimas 24 horas lo dice así, y no «hace 1 días»', async () => {
+    mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: -1, source: 'db' })
+
+    await expect(runInstagramRefreshToken()).rejects.toThrow(
+      /El token de Instagram venció hace menos de un día y Meta no renueva uno vencido/,
+    )
+    expect(mockLib.refreshAccessToken).not.toHaveBeenCalled()
+  })
+
   // B2. Un control que solo mira la fecha da por sano un token que Meta invalidó.
   describe('los días en que no toca renovar, le pregunta a Meta', () => {
     beforeEach(() => {
@@ -181,6 +203,7 @@ describe('runInstagramRefreshToken', () => {
 
     it.each([
       ['el día que toca renovar', { expiresAt: new Date(), daysLeft: 3, source: 'db' }],
+      ['su último día de vida', { expiresAt: new Date(), daysLeft: 0, source: 'db' }],
       ['la primera corrida, sin fecha registrada', { expiresAt: null, daysLeft: null, source: 'env' }],
     ])('un token que Meta rechaza al renovarlo: %s', async (_caso, estado) => {
       mockLib.getTokenStatus.mockResolvedValue(estado)

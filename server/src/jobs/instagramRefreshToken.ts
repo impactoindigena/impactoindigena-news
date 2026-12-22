@@ -8,7 +8,7 @@ import {
   InstagramAuthError,
   InstagramTokenTooYoungError,
 } from '../lib/instagram.js'
-import { ChannelAlertError, CHANNEL_FIX, tokenRejected } from '../lib/channelAlert.js'
+import { ChannelAlertError, CHANNEL_FIX, daysAgo, tokenRejected } from '../lib/channelAlert.js'
 
 const log = createLogger('instagram_refresh_token')
 
@@ -26,7 +26,8 @@ const COMO_REPONERLO = CHANNEL_FIX.Instagram.howTo
  * Renueva solo cuando quedan pocos días, no en cada corrida: la llamada extiende
  * el plazo desde hoy, así que renovar a diario no gana nada y gasta cuota. Si el
  * token ya expiró, no hay nada que renovar (la API exige uno vigente): lanza para
- * que salga la alerta y alguien genere uno nuevo a mano.
+ * que salga la alerta y alguien genere uno nuevo a mano. Su último día no cuenta
+ * como vencido: le quedan horas y Meta todavía lo renueva, así que se intenta.
  *
  * Los días en que no toca renovar, le pregunta a Meta si el token sirve. La fecha
  * registrada no alcanza: en diciembre de 2026 Meta invalidó el token casi dos meses
@@ -68,10 +69,13 @@ export async function runInstagramRefreshToken(): Promise<void> {
     return
   }
 
-  if (status.daysLeft <= 0) {
+  // Los días se redondean hacia abajo: negativo es vencido, y cero es que le
+  // quedan horas. Con cero sigue de largo y se intenta renovar, como cualquier
+  // otro día dentro del umbral.
+  if (status.daysLeft < 0) {
     // Ya expiró: la API no resucita tokens muertos.
     throw new ChannelAlertError(
-      `El token de Instagram venció hace ${Math.abs(status.daysLeft)} días y Meta no renueva uno vencido: ` +
+      `El token de Instagram venció ${daysAgo(-status.daysLeft)} y Meta no renueva uno vencido: ` +
       `no se puede publicar hasta reponerlo. ${COMO_REPONERLO}`,
       { channel: 'Instagram', kind: 'blocked' },
     )

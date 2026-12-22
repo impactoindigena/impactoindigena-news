@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ChannelAlertError, CHANNEL_FIX, tokenRejected, withinDays, alertDate } from './channelAlert.js'
+import { ChannelAlertError, CHANNEL_FIX, tokenRejected, withinDays, daysAgo, alertDate } from './channelAlert.js'
 
 describe('ChannelAlertError', () => {
   it('lleva el canal, el tipo y los días que quedan, además del mensaje', () => {
@@ -82,6 +82,18 @@ describe('withinDays', () => {
     [-3, 'en menos de un día'],
   ])('%i → «%s»', (dias, texto) => {
     expect(withinDays(dias)).toBe(texto)
+  })
+})
+
+// Los días de un token vienen redondeados hacia abajo: «1» es que venció en las
+// últimas 24 horas, y contarlo daba «hace 1 días».
+describe('daysAgo', () => {
+  it.each([
+    [1, 'hace menos de un día'],
+    [2, 'hace 2 días'],
+    [12, 'hace 12 días'],
+  ])('%i → «%s»', (dias, texto) => {
+    expect(daysAgo(dias)).toBe(texto)
   })
 })
 

@@ -99,6 +99,14 @@ export function withinDays(daysLeft: number): string {
   return daysLeft === 1 ? 'en 1 día' : `en ${daysLeft} días`
 }
 
+/**
+ * Cuánto hace que venció, como se lee en el aviso. Los días vienen redondeados
+ * hacia abajo, así que 1 quiere decir «en las últimas 24 horas».
+ */
+export function daysAgo(days: number): string {
+  return days <= 1 ? 'hace menos de un día' : `hace ${days} días`
+}
+
 // En hora de Chile, como las demás fechas que lee una persona
 // (`lib/fechaDelOriginal.ts`): quien recibe el aviso está ahí.
 const ALERT_DATE = new Intl.DateTimeFormat('es-CL', {
