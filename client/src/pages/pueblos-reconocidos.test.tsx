@@ -83,6 +83,18 @@ describe('Pueblos reconocidos: lo publicado coincide con el art. 1° de la Ley 1
     expect(respuesta).not.toMatch(/60\s?%/)
   })
 
+  // Censo 2024, hoja 1: 660 de 1.392 selk'nam viven en la Region Metropolitana
+  // (47,4 %), y 15.530 de 46.519 quechua en la de Antofagasta (33,4 %; con Tarapaca,
+  // 56,2 %). Hasta el 21-dic-2026 decian «la mayoria» y «principalmente».
+  it('la guia y el mapa no llaman mayoria a lo que el Censo 2024 no da como mayoria', () => {
+    for (const rel of ['pages/ChileHubPage.tsx', 'components/MapWidget.tsx']) {
+      const fuente = readFileSync(path.resolve(__dirname, '..', rel), 'utf8')
+      expect(fuente, rel).toMatch(/hoy casi la mitad vive en la R(egión|\.) Metropolitana/)
+      expect(fuente, rel).not.toMatch(/la mayoría en la R/)
+      expect(fuente, rel).not.toMatch(/principalmente en el altiplano/)
+    }
+  })
+
   it('el mapa pinta los once pueblos de la ley y no un subgrupo como pueblo aparte', () => {
     const fuente = readFileSync(path.resolve(__dirname, '../components/MapWidget.tsx'), 'utf8')
     const bloque = fuente.match(/const PUEBLOS: PuebloData\[\] = \[([\s\S]*?)\n\]/)

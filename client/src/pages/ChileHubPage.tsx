@@ -101,7 +101,7 @@ const PUEBLOS = [
   {
     nombre: "Selk'nam",
     poblacion: '1.392',
-    region: 'Tierra del Fuego (Magallanes); hoy la mayoría en la Región Metropolitana',
+    region: 'Tierra del Fuego (Magallanes); hoy casi la mitad vive en la Región Metropolitana',
     descripcion:
       "Pueblo originario de Tierra del Fuego, al que durante décadas se dio por desaparecido. Sus descendientes obtuvieron el reconocimiento del Estado en 2023 (Ley 21.606). En el Censo 2024, 1.392 personas se consideran selk'nam, la mayor parte en la Región Metropolitana y Valparaíso.",
     slug: null,

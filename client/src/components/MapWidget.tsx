@@ -47,7 +47,7 @@ const PUEBLOS: PuebloData[] = [
     poblacion: '46.519',
     region: 'Antofagasta, Tarapacá',
     lengua: 'Quechua (runasimi)',
-    descripcion: 'Pueblo andino cuya lengua, el quechua, es la más hablada entre los pueblos indígenas de América del Sur. En Chile habitan principalmente en el altiplano de Antofagasta.',
+    descripcion: 'Pueblo andino cuya lengua, el quechua, es la más hablada entre los pueblos indígenas de América del Sur. En Chile, más de la mitad vive en las regiones de Antofagasta y Tarapacá.',
     color: '#d97706',
   },
   {
@@ -114,7 +114,7 @@ const PUEBLOS: PuebloData[] = [
     lat: -53.6,
     lng: -69.3,
     poblacion: '1.392',
-    region: 'Tierra del Fuego (Magallanes); hoy la mayoría en la R. Metropolitana',
+    region: 'Tierra del Fuego (Magallanes); hoy casi la mitad vive en la R. Metropolitana',
     lengua: 'Selk\'nam (sin hablantes nativos)',
     descripcion: 'Pueblo originario de Tierra del Fuego, al que durante décadas se dio por desaparecido. Sus descendientes obtuvieron el reconocimiento del Estado en 2023 (Ley 21.606).',
     color: '#9f1239',
