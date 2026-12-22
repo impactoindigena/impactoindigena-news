@@ -161,6 +161,12 @@ rule ExtractAndCreate {
     -- flag is set (too many consecutive local failures for this feed).
     -- API calls (tier 3) go through the ApiThrottle which serializes
     -- calls and adapts pacing on 429 responses.
+    --
+    -- Since 2026-12-22 (B61), in tier 2 the content is the article the page
+    -- marks as such, even when its container is named like a banner or a
+    -- sidebar. The outlet's own AI summary (where its marker is known) and
+    -- the other complete stories of the page are left out, and so is what
+    -- the outlet hides (a paid section).
 
     let extracted = extract_content(item.url, feed.html_selector)
 

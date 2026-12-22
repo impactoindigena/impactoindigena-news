@@ -15,6 +15,7 @@ import { ogImageFromHtml } from '../lib/extract-og-image.js'
 import { fechaDeclaradaEnLaPagina } from '../lib/fechaDeLaPagina.js'
 import { extraerFotosDelCuerpo, depurarFotos } from '../lib/fotosDelArticulo.js'
 import { crearDomTolerante } from '../lib/domTolerante.js'
+import { despejarPagina } from '../lib/despejarPagina.js'
 
 const log = createLogger('extractor')
 // Use a browser-compatible User-Agent to avoid 403 blocks from sites that
@@ -179,6 +180,22 @@ function extractBySelector(html: string, selector: string, url: string): Extract
   }
 }
 
+/**
+ * Readability borra bloques por su nombre y a veces ese bloque es el artículo
+ * (B61, 22-dic-2026): ver lib/despejarPagina.ts. Si esto falla se extrae como
+ * antes: es una mejora de la página, no un requisito para leerla.
+ */
+function despejarSinCortar(doc: InstanceType<typeof JSDOM>['window']['document'], url: string): void {
+  try {
+    const despeje = despejarPagina(doc)
+    if (despeje.resumenesDeIA || despeje.otrasNotas || despeje.contenedores) {
+      log.info({ url, ...despeje }, 'página despejada antes de extraer')
+    }
+  } catch (err) {
+    log.warn({ url, reason: summarizeError(err) }, 'no se pudo despejar la página: se extrae tal cual')
+  }
+}
+
 function extractByReadability(html: string, url: string): ExtractionResult | null {
   let dom: InstanceType<typeof JSDOM> | null = null
   try {
@@ -186,6 +203,7 @@ function extractByReadability(html: string, url: string): ExtractionResult | nul
     const armado = crearDomTolerante(html, url)
     dom = armado.dom
     if (armado.sinEstilos) log.info({ url }, 'jsdom no acepto el CSS de la pagina: se extrae sin sus hojas de estilo')
+    despejarSinCortar(dom.window.document, url)
     const article = new Readability(dom.window.document).parse()
     if (!article || !article.textContent || article.textContent.trim().length < config.crawl.minContentLength) return null
 

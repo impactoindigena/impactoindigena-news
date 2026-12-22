@@ -92,6 +92,26 @@ Uses `@mozilla/readability` with `jsdom` to extract the main article content. Wo
 
 **CSS that jsdom rejects (since 2026-11-19, B24).** jsdom 27 throws while *constructing* the document when a `<style>` block holds a value its CSS parser (css-tree) does not accept. Measured on elinformadordigital.cl: `height:calc(~100% + 1px)` (LESS syntax left in the published CSS) made `new JSDOM` throw `")" is expected`, so the regional paper lost 10 of 10 stories every crawl. `lib/domTolerante.ts` retries without the `<style>` blocks, and only when the first attempt throws. Readability never reads stylesheets: it decides visibility from inline `style`, `hidden` and `aria-hidden`, and jsdom does not load external sheets. The retry logs `jsdom no acepto el CSS de la pagina`. With no API tier configured in production (no `DIFFBOT_TOKEN`), a Tier 2 failure is final for that article, so this is the difference between the source working and not.
 
+**The article Readability throws away (since 2026-12-22, B61).** Before reading anything, Readability deletes whole blocks by their *name*: a `class` or `id` containing `banner`, `sidebar` and the like, unless it also contains `article`, `content`, `main`, etc. If what remains is over 500 characters it accepts it, so nobody notices that what remains is not the article. `lib/despejarPagina.ts` prepares the DOM first, in three steps, each skipped when it finds nothing:
+
+1. **Removes the outlet's own AI summary** (`resumen-ia` in BioBioChile, `ira-content-summary` in Rappler). It is not the article, and the key quote was being taken from it. Other outlets publish AI summaries too, but theirs did not reach the text; a new one needs its marker added to `RESUMEN_DE_IA`.
+2. **Keeps one story** when the page carries several complete ones (hoy.com.py appends three more): the one whose `<h1>` matches the page title. No single match, no change.
+3. **Clears the article container's name** when Readability would delete it for `banner` or `sidebar`, and opens the hidden segment React streams (`<div hidden id="S:0">`). The container is the block with the most paragraph text, and the page itself must mark it as the article (`<article>`, `<main>`, `role="main"` or `itemprop="articleBody"`), because a cookie notice can be the heaviest block too.
+
+Measured on the original pages of 1,201 stories published since 24-Sep: no errors, 1,174 come out identical, letter by letter, and 27 change. 25 get better:
+
+- **BioBioChile** (13 of 14 stories) wraps the article in `banners-contenido-nota-<id>`, so in 12 of them the extractor returned the outlet's AI summary, not the article. In at least four, the key quote we published is literally from that summary.
+- **Rappler** (9): its AI summary («AT A GLANCE», «This is AI-generated») no longer opens the text.
+- **nctr.ca** (`container with-sidebar`) gave its newsletter form and a proverb; **ahora.com.pe**, the headlines of other stories; **hoy.com.py**, four stories in one. The NCTR and Ahora stories we published were written from that.
+
+The other two are neutral: emisorasunidas.com loses the headline block (title, subhead, byline, social links) and keeps the whole body, and radio1040am.com only changes in spacing. The median cost is about 8 ms per page.
+
+- **What the outlet really hides stays hidden** (`display:none`, `hidden`, `aria-hidden`): several close their paid section that way. The JSON-LD `articleBody` is not used either, for the same reason.
+- If this step throws, the page is extracted as it was: `no se pudo despejar la página` in the log.
+- The two name rules are copied from the installed library, and a test compares them. If an upgrade changes them, the test fails and this has to be measured again.
+- It only runs in this tier. A feed with an `htmlSelector` gets whatever its container holds, AI summary included.
+- It does not fix stories already stored.
+
 ### Tier 3: External API
 
 Only the configured `config.crawl.extractionApi` (default `diffbot`) is called — there is no fallback to the other API. Requires `DIFFBOT_TOKEN` or `PIPFEED_API_KEY` depending on which API is configured. Skipped if the required key isn't set.
@@ -164,6 +184,7 @@ URLs are normalized (HTTPS, no trailing slash, no tracking params, sorted query)
 | `server/src/services/extractor.ts` | 3-tier extraction chain |
 | `server/src/services/rssParser.ts` | RSS/Atom feed parsing (max `config.crawl.rssItemLimit` items) |
 | `server/src/lib/fotosDelArticulo.ts` | Body photo capture and filtering (`imageUrls`) |
+| `server/src/lib/despejarPagina.ts` | Prepares the page so Readability finds the article (B61) |
 | `server/src/lib/retry.ts` | Retry utility with exponential backoff (used by RSS parser, extractor) |
 | `server/src/jobs/crawlFeeds.ts` | Scheduled job handler |
 
