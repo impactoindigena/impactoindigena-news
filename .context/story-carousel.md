@@ -73,6 +73,26 @@ JPEG de la lámina (no se enlaza). Una foto de menos de 480 px de ancho
 (`FOTO_ANCHO_MINIMO`) no va a sangre con el crédito del medio: la lámina sale sin foto.
 Sin og:image, o si la página ya no responde, el fondo de marca.
 
+**El logo del medio no es una foto** (22-dic-2026). Cuando una nota no trae foto, muchos
+sitios declaran su propio logo como og:image, y las agencias de comunicados el de la
+empresa. Ese día un carrusel salió con el logo de Swissinfo a sangre bajo el titular y con
+«Foto: Swissinfo». `cargarFotoPrincipal` (`lib/storyCarouselRender.ts`) mide la imagen ya
+decodificada con `lib/pareceLogo.ts` y, si es un logo, la portada y el cierre salen con el
+fondo de marca y sin crédito. Hacen falta dos señales a la vez: casi todo es fondo parejo
+**y** hay pocos colores. Un cielo cumple solo la primera; una foto en blanco y negro, solo
+la segunda.
+
+| Imágenes principales reales | Total | Saca | Logos | Otras que no son foto | Fotos |
+|---|---|---|---|---|---|
+| 8-nov a 22-dic, con las que se eligieron los cortes; miradas todas | 481 | 15 | 13 de 14 | una ilustración y una gráfica de campaña | 0 |
+| 24-sep a 8-nov, sin mover los cortes; miradas las 15 y las 240 más lisas del resto | 650 | 15 | 12, y se vieron 3 que se le escapan | el rótulo de una columna y una tarjeta de texto | 1, un teléfono sobre fondo negro |
+
+Se le escapan los logos puestos sobre una foto o una textura (National Newswatch) y los de
+muchos tonos (Alstom, RBC). **No se aplica a las fotos del cuerpo**: en 767 de 306 noticias
+se habría llevado 7, y 6 eran contenido (dos gráficos, dos mapas, una carta y un afiche).
+Ninguna de las 13 notas con logo de la primera muestra traía otra foto en el cuerpo, así que
+no hay con qué reemplazarlo. El sitio sí sigue mostrando esos logos en la tarjeta y la ficha.
+
 **Más fotos del mismo medio, en el desarrollo** (pedido del director, 29-oct-2026).
 Cada noticia guardaba una sola imagen (la og:image) y el extractor conservaba solo el
 texto. Desde el 29-oct el extractor captura también las `<img>` del cuerpo del artículo
@@ -156,6 +176,7 @@ candado no lo ve. Lo revisa el editor.
 | `server/src/lib/carouselGen.ts` | Lienzo, paleta, logo y pie compartidos con Instagram |
 | `server/src/lib/fotosDelArticulo.ts` | Captura y depura las `<img>` del cuerpo al extraer (iconos, píxeles, repetidas, la og:image fuera) |
 | `server/src/lib/fotoDelMedio.ts` | Decide si una imagen es del medio (`oghero-`, `ogfoto-`, externa) o no (IA, `storycard-`); `FOTO_ANCHO_MINIMO` |
+| `server/src/lib/pareceLogo.ts` | Decide si la imagen principal es un logo; la usan la portada, el cierre y las historias |
 | `server/src/lib/extract-og-image.ts` | `fetchOgImage`: la og:image del artículo original, para la portada cuando la guardada no es del medio |
 | `server/src/jobs/publishStories.ts` | `rehostStoryPhotos`: rehospeda las fotos del cuerpo al publicar (`ogfoto-<storyId>-NN`) |
 | `client/src/components/admin/StoryCarouselSection.tsx` | La sección en la ficha |
@@ -173,6 +194,8 @@ candado no lo ve. Lo revisa el editor.
 - **Qué se descarta como «no foto»** → `RUTA_NO_FOTO` y los mínimos en
   `fotosDelArticulo.ts`, con test. El sesgo es hacia descartar: un ícono publicado con el
   crédito del medio cuesta más que una lámina sin foto.
+- **Qué se considera logo** → `pareceLogo.ts` y su test. Los dos cortes y el ancho de la
+  copia van juntos: si se mueve uno, volver a medir con imágenes reales.
 - **Instagram y LinkedIn** usan este mismo carrusel desde el 25-oct-2026 (decisión del
   director): `buildStoryCarouselForSocial` arma el texto informativo, sin la lectura, lo
   revisa y lo dibuja. Sin editor, **cualquier aviso rechaza**: el post de Instagram queda

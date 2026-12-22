@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fotoDePrueba } from '../test/imagenes.js'
 
 // El logo se baja del sitio: en los tests no hay red, y la lámina sale sin él.
 vi.mock('@napi-rs/canvas', async (importOriginal) => {
@@ -159,18 +160,9 @@ describe('la foto del medio en la portada (decisión del director, 29-oct-2026)'
     mockOgImage.mockResolvedValue(null)
   })
 
-  async function fotoDe(ancho: number, alto: number) {
-    const { createCanvas } = await import('@napi-rs/canvas')
-    const c = createCanvas(ancho, alto)
-    const ctx = c.getContext('2d')
-    ctx.fillStyle = '#336699'
-    ctx.fillRect(0, 0, ancho, alto)
-    return c
-  }
-
   it('baja la foto rehospedada del medio y arma todas las láminas, sin consultar el original', async () => {
     mockPrisma.story.findUnique.mockResolvedValue({ ...noticia(), imageUrl: FOTO_DEL_MEDIO })
-    mockFoto.mockResolvedValue(await fotoDe(1600, 900))
+    mockFoto.mockResolvedValue(fotoDePrueba(1600, 900))
 
     const carrusel = await buildStoryCarouselForSocial('story-1')
 
@@ -186,7 +178,7 @@ describe('la foto del medio en la portada (decisión del director, 29-oct-2026)'
   it('con una imagen de IA, la portada lleva la og:image del artículo original', async () => {
     mockPrisma.story.findUnique.mockResolvedValue({ ...noticia(), imageUrl: ILUSTRACION_DE_IA })
     mockOgImage.mockResolvedValue(OG_IMAGE)
-    mockFoto.mockResolvedValue(await fotoDe(1600, 900))
+    mockFoto.mockResolvedValue(fotoDePrueba(1600, 900))
 
     const carrusel = await buildStoryCarouselForSocial('story-1')
 
@@ -199,7 +191,7 @@ describe('la foto del medio en la portada (decisión del director, 29-oct-2026)'
   it('con la tarjeta compuesta, también va a buscar la og:image', async () => {
     mockPrisma.story.findUnique.mockResolvedValue({ ...noticia(), imageUrl: TARJETA_COMPUESTA })
     mockOgImage.mockResolvedValue(OG_IMAGE)
-    mockFoto.mockResolvedValue(await fotoDe(1600, 900))
+    mockFoto.mockResolvedValue(fotoDePrueba(1600, 900))
 
     await buildStoryCarouselForSocial('story-1')
 
@@ -228,7 +220,7 @@ describe('la foto del medio en la portada (decisión del director, 29-oct-2026)'
   it('una og:image demasiado chica no va a sangre con el crédito del medio', async () => {
     mockPrisma.story.findUnique.mockResolvedValue({ ...noticia(), imageUrl: ILUSTRACION_DE_IA })
     mockOgImage.mockResolvedValue(OG_IMAGE)
-    mockFoto.mockResolvedValue(await fotoDe(200, 200))
+    mockFoto.mockResolvedValue(fotoDePrueba(200, 200))
 
     const carrusel = await buildStoryCarouselForSocial('story-1')
 

@@ -3,7 +3,7 @@ import { C, FONT, SCALE, drawPill, drawLogo } from './carouselGen.js'
 import { AI_LABEL } from './ai-label.js'
 import { firmaDelOriginal } from './firmaDelOriginal.js'
 import {
-  medir, dibujarLineas, cargarFoto, avisoDeEspacio, dibujarFotoEnmarcada,
+  medir, dibujarLineas, cargarFotoPrincipal, avisoDeEspacio, dibujarFotoEnmarcada,
   type Bloque, type CarouselAttribution, type FotoDeNoticia,
 } from './storyCarouselRender.js'
 import type { CarouselAviso, CarouselSlideText } from './storyCarouselGuards.js'
@@ -178,7 +178,7 @@ function dibujarPie(ctx: any, pie: Pie, top: number): void {
 async function dibujarHistoria(input: HistoriaInput): Promise<HistoriaResult> {
   const canvas = createCanvas(RW, RH)
   const ctx = canvas.getContext('2d')
-  const imagen: Image | null = await cargarFoto(input.foto)
+  const imagen: Image | null = await cargarFotoPrincipal(input.foto)
 
   fondo(ctx)
   await drawLogo(ctx, M, ZONA_ARRIBA + s(10), LOGO_ALTO)

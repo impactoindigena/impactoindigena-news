@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createCanvas } from '@napi-rs/canvas'
+import { fotoDePrueba, logoDePrueba } from '../test/imagenes.js'
 
 // El logo se baja del sitio: en los tests no hay red, y la historia sale sin él.
 vi.mock('@napi-rs/canvas', async (importOriginal) => {
@@ -12,14 +12,6 @@ const mockFoto = vi.hoisted(() => vi.fn())
 vi.mock('./loadRemoteImage.js', () => ({ loadRemoteImage: mockFoto }))
 
 const { renderHistoria, paraDibujar, firmaDeHistoria, HISTORIA_W, HISTORIA_H } = await import('./historiaRender.js')
-
-function fotoDe(ancho: number, alto: number) {
-  const c = createCanvas(ancho, alto)
-  const ctx = c.getContext('2d')
-  ctx.fillStyle = '#336699'
-  ctx.fillRect(0, 0, ancho, alto)
-  return c
-}
 
 /** Ancho y alto de un JPEG, leídos de su marcador SOF. */
 function dimensionesJpeg(b: Buffer): { w: number; h: number } {
@@ -52,7 +44,7 @@ const FOTO = { url: 'https://www.biobiochile.cl/static/foto.jpg', credito: 'BioB
 describe('renderHistoria', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockFoto.mockImplementation(async () => fotoDe(1600, 900))
+    mockFoto.mockImplementation(async () => fotoDePrueba(1600, 900))
   })
 
   it('una pantalla de 1080×1920, un JPEG, sin avisos si el texto cabe', async () => {
@@ -71,7 +63,15 @@ describe('renderHistoria', () => {
   })
 
   it('una foto de menos de 480 px de ancho no se dibuja: un ícono con el crédito del medio es peor que no tener foto', async () => {
-    mockFoto.mockImplementation(async () => fotoDe(320, 240))
+    mockFoto.mockImplementation(async () => fotoDePrueba(320, 240))
+    const r = await renderHistoria({ lamina: LAMINA, atribucion: ATRIBUCION, categoria: '', foto: FOTO })
+    expect(r.conFoto).toBe(false)
+    expect(r.avisos).toEqual([])
+  })
+
+  // El 7-dic-2026 la «foto» de una historia era la «C» desenfocada de CNW Group.
+  it('el logo del medio no se dibuja como foto', async () => {
+    mockFoto.mockImplementation(async () => logoDePrueba(1200, 1200))
     const r = await renderHistoria({ lamina: LAMINA, atribucion: ATRIBUCION, categoria: '', foto: FOTO })
     expect(r.conFoto).toBe(false)
     expect(r.avisos).toEqual([])

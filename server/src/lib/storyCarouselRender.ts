@@ -9,6 +9,7 @@ import {
 import { AI_LABEL } from './ai-label.js'
 import { loadRemoteImage } from './loadRemoteImage.js'
 import { FOTO_ANCHO_MINIMO } from './fotoDelMedio.js'
+import { medirPlanitud, pareceLogo } from './pareceLogo.js'
 import { createLogger } from './logger.js'
 import type { CarouselAviso, CarouselSlideText } from './storyCarouselGuards.js'
 import { firmaDelOriginal } from './firmaDelOriginal.js'
@@ -191,7 +192,7 @@ function lineaDeAtribucion(ctx: any, texto: string, credito: string | null = nul
  * ancho que las rehospedadas ya pasaron, y un ícono a sangre con el crédito
  * del medio es peor que una lámina sin foto.
  */
-export async function cargarFoto(foto: FotoDeNoticia | null | undefined): Promise<Image | null> {
+async function cargarFoto(foto: FotoDeNoticia | null | undefined): Promise<Image | null> {
   if (!foto) return null
   try {
     const imagen = await loadRemoteImage(foto.url)
@@ -204,6 +205,23 @@ export async function cargarFoto(foto: FotoDeNoticia | null | undefined): Promis
     log.warn({ err, url: foto.url }, 'no se pudo cargar la foto del medio; la lámina sale sin foto')
     return null
   }
+}
+
+/**
+ * La foto principal: la de la portada y el cierre, o la de una historia. Es la
+ * og:image del medio, y a veces esa imagen es su logo. Un logo a sangre con
+ * «Foto: <medio>» es peor que el fondo de marca, así que no va.
+ *
+ * Las fotos del cuerpo (`fotosDesarrollo`) no pasan por acá a propósito: ahí una
+ * imagen plana suele ser un mapa o un gráfico, que es contenido de la nota.
+ */
+export async function cargarFotoPrincipal(foto: FotoDeNoticia | null | undefined): Promise<Image | null> {
+  const imagen = await cargarFoto(foto)
+  if (!imagen) return null
+  const planitud = medirPlanitud(imagen)
+  if (!pareceLogo(planitud)) return imagen
+  log.warn({ url: foto?.url, ...planitud }, 'la imagen principal parece un logo, no una foto; sale el fondo de marca')
+  return null
 }
 
 function reporteo(a: CarouselAttribution): string {
@@ -464,7 +482,7 @@ export async function renderStoryCarousel(input: RenderInput): Promise<RenderRes
   const total = laminas.length + (input.lectura ? 1 : 0)
   const ultimo = laminas.length - 1
   const deDesarrollo = (input.fotosDesarrollo ?? []).slice(0, Math.max(0, ultimo - 1))
-  const [foto, ...fotosDesarrollo] = await Promise.all([cargarFoto(input.foto), ...deDesarrollo.map(cargarFoto)])
+  const [foto, ...fotosDesarrollo] = await Promise.all([cargarFotoPrincipal(input.foto), ...deDesarrollo.map(cargarFoto)])
   const trabajos: Array<Promise<{ imagen: Buffer; avisos: CarouselAviso[]; conFoto?: boolean }>> = []
 
   trabajos.push(portada(laminas[0], input, foto, 1, total))

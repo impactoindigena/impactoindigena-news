@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createCanvas } from '@napi-rs/canvas'
+import { fotoDePrueba, logoDePrueba } from '../test/imagenes.js'
 
 // El logo se baja del sitio: en los tests no hay red, y la lámina sale sin él.
 vi.mock('@napi-rs/canvas', async (importOriginal) => {
@@ -141,6 +142,49 @@ describe('las fotos del artículo en las láminas de desarrollo', () => {
 
     expect(mockFoto).not.toHaveBeenCalled()
     expect(r.fotosDibujadas).toBe(0)
+  })
+
+  it('un mapa o un gráfico del cuerpo se dibuja aunque sea plano como un logo: ahí es contenido', async () => {
+    mockFoto.mockImplementation(async () => logoDePrueba(1200, 800))
+
+    const r = await renderStoryCarousel({
+      laminas: [PORTADA, CORTA, CIERRE], lectura: null, atribucion: ATRIBUCION, categoria: '', fotosDesarrollo: FOTOS.slice(0, 1),
+    })
+
+    expect(r.fotosDibujadas).toBe(1)
+  })
+})
+
+// El 22-dic-2026 una portada salió con el logo de Swissinfo ampliado a sangre
+// bajo el titular, y con «Foto: Swissinfo».
+describe('el logo del medio no es la foto de la portada', () => {
+  const armar = async (principal: ReturnType<typeof fotoDePrueba> | null) => {
+    mockFoto.mockImplementation(async () => principal)
+    const { imagenes } = await renderStoryCarousel({
+      laminas: [PORTADA, CORTA, CIERRE],
+      lectura: null,
+      atribucion: ATRIBUCION,
+      categoria: '',
+      foto: principal && { url: 'https://pub.r2.dev/social/oghero-story-1.jpg', credito: 'BioBío Chile' },
+    })
+    return { portada: imagenes[0], desarrollo: imagenes[1], cierre: imagenes[2] }
+  }
+
+  it('con un logo, la portada y el cierre salen como si no hubiera foto: sin imagen y sin crédito', async () => {
+    const sinFoto = await armar(null)
+    const conLogo = await armar(logoDePrueba(1200, 630))
+
+    expect(conLogo.portada.equals(sinFoto.portada)).toBe(true)
+    expect(conLogo.cierre.equals(sinFoto.cierre)).toBe(true)
+  })
+
+  it('con una foto, van las dos con ella', async () => {
+    const sinFoto = await armar(null)
+    const conFoto = await armar(fotoDePrueba(1600, 900))
+
+    expect(conFoto.portada.equals(sinFoto.portada)).toBe(false)
+    expect(conFoto.cierre.equals(sinFoto.cierre)).toBe(false)
+    expect(conFoto.desarrollo.equals(sinFoto.desarrollo)).toBe(true)
   })
 })
 

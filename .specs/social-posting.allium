@@ -327,6 +327,10 @@ rule RegenerateDraft {
 -- if `fotoDelMedio` says it is the outlet's, otherwise the original
 -- article's og:image fetched live (`fotoDePortada`, 30-oct-2026);
 -- never an AI image nor the branded story card (director, 29-oct-2026).
+-- When that image is a logo rather than a photo (`pareceLogo`,
+-- 22-dic-2026), both slides use the brand background, without credit.
+-- The article's other photos are exempt: there a flat map or chart is
+-- content.
 -- The development slides carry the article's other photos
 -- (pipeline/StoryImage rows with a hosted copy, in article order, one
 -- per slide) with the same credit, under one invariant: the text's

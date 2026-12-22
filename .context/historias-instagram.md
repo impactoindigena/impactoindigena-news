@@ -108,7 +108,9 @@ reemplaza esa lectura.
   verificada en la página.
 - **La og:image del medio puede ser un logotipo.** La nota de finance.yahoo.com ofrecía como
   «foto» la «C» desenfocada del logotipo de CNW Group (el servicio de comunicados), ampliada
-  de una imagen diminuta; `sinFoto` la saca. `fotoDelMedio` no distingue una foto de un logo.
+  de una imagen diminuta. Desde el 22-dic-2026 un logo así se descarta solo
+  (`lib/pareceLogo.ts`, ver `story-carousel.md`); `sinFoto` queda para los que se le escapan,
+  como un logo puesto sobre una foto.
 - **La foto cae si el texto no deja sitio** (regla heredada del carrusel: el texto no cede por
   la foto). En la primera corrida 7 de 25 salieron sin ella: 2 porque el medio no ofrece
   ninguna imagen (FILAC, zonazero.cl), 1 por el logotipo, y **4 porque sí había foto y el

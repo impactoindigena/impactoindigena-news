@@ -13,11 +13,15 @@
  *
  * | Prefijo         | Quién la hizo                          | ¿Va al carrusel? |
  * |-----------------|----------------------------------------|------------------|
- * | `oghero-`       | el medio; se rehospeda tal cual        | sí               |
+ * | `oghero-`       | el medio; se rehospeda tal cual        | sí (*)           |
  * | `ogfoto-`       | el medio; una foto del cuerpo (`story_images`) | sí      |
- * | (otro dominio)  | el medio, servida desde su propio sitio| sí               |
+ * | (otro dominio)  | el medio, servida desde su propio sitio| sí (*)           |
  * | `storycard-`    | el medio, con nuestra marca y el título| no: ya trae texto|
  * | `<uuid>-<ms>`   | nuestra generación de imágenes         | no: es IA        |
+ *
+ * (*) Salvo que sea un logo: esta tabla mira el nombre, no la imagen, y el medio
+ * a veces publica su logo como og:image. Eso lo decide `pareceLogo.ts` al
+ * dibujar, con la imagen ya decodificada.
  *
  * POR QUÉ CASI NUNCA ES `oghero-` EN LAS NOTICIAS QUE VAN A INSTAGRAM. El job
  * de publicación (`jobs/publishStories.ts`) le pone a cada noticia UNA imagen
