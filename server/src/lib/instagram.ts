@@ -183,6 +183,81 @@ export async function refreshAccessToken(): Promise<TokenStatus> {
   return { expiresAt, daysLeft, source: 'db' }
 }
 
+/** `GET /me`: Meta la documenta dentro de `data[0]`, y el 18-dic-2026 la entregó suelta. */
+interface MeResponse {
+  id?: string
+  user_id?: string
+  username?: string
+  data?: MeResponse[]
+  error?: unknown
+}
+
+/** Sin esto, `fetch` puede esperar minutos a un servidor que no contesta. */
+const VERIFY_TIMEOUT_MS = 15_000
+
+/**
+ * Le pregunta a Meta si el token con que se publica sirve hoy, y devuelve de qué
+ * cuenta es.
+ *
+ * `getTokenStatus()` no puede responder eso: solo lee la fecha registrada, y Meta
+ * puede invalidar un token antes de su fecha. El 17-dic-2026 la base decía que
+ * vencía el 10-feb-2027 y Meta ya lo rechazaba («The session has been
+ * invalidated…», código 190).
+ *
+ * Va sin versión, como la renovación: es la llamada que se probó a mano con el
+ * token real el 18-dic-2026, y no depende de que Meta retire una versión.
+ *
+ * Lanza `InstagramAuthError` solo si Meta rechaza el token. Cualquier otra falla
+ * (red, 5xx, una respuesta ilegible) sale como `Error` común: quiere decir «no se
+ * pudo preguntar», no «el token murió».
+ */
+export async function verifyAccessToken(): Promise<string> {
+  // Por getAccessToken() a propósito, sin repetir acá la precedencia DB → variable
+  // de entorno: si divergen, se comprueba un token distinto del que publica.
+  const accessToken = await getAccessToken()
+  if (!accessToken) {
+    throw new Error('Instagram access token not configured, nothing to verify.')
+  }
+
+  const params = new URLSearchParams({ fields: 'user_id,username', access_token: accessToken })
+
+  try {
+    return await withRetry(
+      async () => {
+        const res = await fetch(`${GRAPH_BASE}/me?${params}`, {
+          signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+        })
+        const data = await res.json() as MeResponse
+
+        if (!res.ok || data.error) {
+          throwGraphError('Instagram token check failed', data)
+        }
+
+        const { username, user_id: userId, id } = data.data?.[0] ?? data
+        const account = username ?? userId ?? id
+        if (!account) {
+          throw new Error(`Instagram token check returned no account: ${JSON.stringify(data).slice(0, 200)}`)
+        }
+        return account
+      },
+      {
+        retries: 2,
+        baseDelayMs: 3000,
+        // `isRetryableError` no reconoce un corte de red de `fetch` («fetch failed»,
+        // con el motivo en `err.cause`). Esta lectura no publica nada, así que se
+        // puede repetir siempre, salvo que Meta ya haya dicho que el token no sirve.
+        retryOn: (err) => !(err instanceof InstagramAuthError),
+      },
+    )
+  } catch (err) {
+    if (err instanceof InstagramAuthError) {
+      // Sin esto la fila seguiría diciendo «sin error», como el 17-dic-2026.
+      await recordTokenError(PROVIDER, err.message).catch(() => {})
+    }
+    throw err
+  }
+}
+
 export interface CreatePostResult {
   id: string
   permalink?: string

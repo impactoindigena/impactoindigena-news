@@ -24,6 +24,7 @@ const {
   getPostMetrics,
   getAccessToken,
   refreshAccessToken,
+  verifyAccessToken,
   getTokenStatus,
   createCarouselPost,
   createSingleImagePost,
@@ -329,5 +330,97 @@ describe('refreshAccessToken', () => {
     await expect(refreshAccessToken()).rejects.toThrow(InstagramAuthError)
     expect(mockToken.recordTokenError).toHaveBeenCalledWith('instagram', expect.stringContaining('OAuthException'))
     expect(mockToken.saveToken).not.toHaveBeenCalled()
+  })
+})
+
+// B2. La fecha registrada dice cuándo vence el token, no si todavía sirve: el
+// 17-dic-2026 Meta ya lo había invalidado y por fecha le quedaban 55 días. La
+// corrida entera, con la respuesta real, está en `jobs/instagramTokenInvalidado.test.ts`.
+describe('verifyAccessToken: preguntarle a Meta si el token sirve hoy', () => {
+  // La forma en que respondió al token real el 18-dic-2026, con los números cortados.
+  const CUENTA = { user_id: '1784', username: 'impactoindigena.news', id: '2626' }
+  const responde = (payload: unknown, ok = true) => ({ ok, json: async () => payload })
+  const corteDeRed = () => new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } })
+
+  // Los reintentos esperan segundos: se recoge el resultado con reloj simulado.
+  async function verificar(fetchMock: ReturnType<typeof vi.fn>) {
+    vi.stubGlobal('fetch', fetchMock)
+    vi.useFakeTimers()
+    const resultado = verifyAccessToken().then((cuenta) => ({ cuenta, err: undefined }), (err) => ({ cuenta: undefined, err }))
+    await vi.runAllTimersAsync()
+    return resultado
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockToken.getStoredToken.mockResolvedValue({ accessToken: 'db-token', expiresAt: new Date(), refreshedAt: new Date() })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('pregunta por el token que publica, el de la base, y dice de qué cuenta es', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(responde(CUENTA))
+
+    expect((await verificar(fetchMock)).cuenta).toBe('impactoindigena.news')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const url = new URL(fetchMock.mock.calls[0][0])
+    expect(url.origin + url.pathname).toBe('https://graph.instagram.com/me')
+    expect(url.searchParams.get('access_token')).toBe('db-token')
+    expect(fetchMock.mock.calls[0][1].method).toBeUndefined() // solo lee
+  })
+
+  it('entiende también la forma que muestra la documentación de Meta', async () => {
+    const { cuenta } = await verificar(vi.fn().mockResolvedValue(responde({ data: [CUENTA] })))
+
+    expect(cuenta).toBe('impactoindigena.news')
+  })
+
+  it('si Meta lo rechaza, no insiste y deja el motivo en la base', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(responde(EXPIRED_TOKEN_RESPONSE, false))
+
+    const { err } = await verificar(fetchMock)
+
+    expect(err).toBeInstanceOf(InstagramAuthError)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(mockToken.recordTokenError).toHaveBeenCalledWith('instagram', expect.stringContaining('OAuthException'))
+  })
+
+  it('que no se pueda anotar el motivo no tapa el rechazo', async () => {
+    mockToken.recordTokenError.mockRejectedValue(new Error('connection refused'))
+
+    const { err } = await verificar(vi.fn().mockResolvedValue(responde(EXPIRED_TOKEN_RESPONSE, false)))
+
+    expect(err).toBeInstanceOf(InstagramAuthError)
+  })
+
+  // `isRetryableError` no reconoce este error, así que sin la regla propia un corte
+  // de un segundo a las 02:30 mandaría un correo.
+  it('un corte de red pasajero se reintenta y no alarma a nadie', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(corteDeRed())
+      .mockRejectedValueOnce(corteDeRed())
+      .mockResolvedValue(responde(CUENTA))
+
+    expect((await verificar(fetchMock)).cuenta).toBe('impactoindigena.news')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    ['la red sigue caída', () => Promise.reject(corteDeRed())],
+    ['responde una página de error y no JSON', async () => ({ ok: false, json: async () => { throw new SyntaxError('Unexpected token <') } })],
+    ['responde un error que no es del token', async () => responde({ error: { message: 'Application request limit reached', code: 4 } }, false)],
+    ['responde sin decir de qué cuenta es', async () => responde({ data: [] })],
+  ])('si %s, falla sin acusar al token', async (_caso, respuesta) => {
+    const fetchMock = vi.fn().mockImplementation(respuesta)
+
+    const { err } = await verificar(fetchMock)
+
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(InstagramAuthError)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(mockToken.recordTokenError).not.toHaveBeenCalled()
   })
 })

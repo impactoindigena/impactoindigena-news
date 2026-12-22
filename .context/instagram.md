@@ -28,6 +28,8 @@ The refreshed value is a **new** token, and the process cannot rewrite its own A
 
 The env var is the **bootstrap**: set by hand once. After the first automatic refresh the DB value wins. An empty `social_tokens` table means "still on the env var", so the mechanism is inert until the job runs.
 
+**A token can die before its date (B2, 22-dic-2026).** `expires_at` says when the token expires, not whether it works. Around 13-dic-2026 Meta invalidated it (`code 190`, «The session has been invalidated because the user changed their password or Facebook has changed the session for security reasons») while `social_tokens` said it was good until 10-feb-2027, with no error. The job only read the date, so it kept ending well. Now, on the days it does not renew, it calls `verifyAccessToken()`.
+
 **A token that already expired cannot be refreshed** — the API requires a live token. In that case the job throws, which triggers the standard job-failure email, and a new long-lived token must be generated in the Meta Developer Console.
 
 **A token younger than 24 hours cannot be refreshed either.** Meta returns code 190 for this too, but it means the opposite of a dead token: the token is fine, just new. `InstagramTokenTooYoungError` separates the two so the job waits for the next run instead of emailing a false alarm the night after a manual rotation.
@@ -98,13 +100,22 @@ If the token is dead, the loop aborts on the first post and the job fails loudly
 
 ### Token Refresh (`instagram_refresh_token`)
 
-Daily at 05:30 server time, enabled by default:
+Daily at 02:30 (`America/Santiago`), enabled by default. A run that ends well means Meta accepted the token that publishes:
 
 1. Skips if Instagram is not configured
 2. Reads `getTokenStatus()`; with no known expiry (first run, token still from the env var) it refreshes immediately to start tracking one
-3. If more than `INSTAGRAM_TOKEN_REFRESH_THRESHOLD_DAYS` remain, does nothing — refreshing daily would waste quota, since each call extends from today
+3. If more than `INSTAGRAM_TOKEN_REFRESH_THRESHOLD_DAYS` remain, it does not refresh (that would waste quota, since each call extends from today): it asks Meta whether the token works, with `verifyAccessToken()`
 4. If the token already expired, throws so the failure email goes out (a dead token cannot be refreshed)
 5. Otherwise refreshes and stores the new token plus its expiry
+
+`verifyAccessToken()` is `GET https://graph.instagram.com/me?fields=user_id,username` with the token from `getAccessToken()`, a 15 s timeout and two retries. It carries no version, like the refresh call: it is the call run by hand against the real token on 18-dic-2026 (it answered `user_id`, `username` and `id`, not wrapped in `data` as Meta's reference shows; both shapes are read). Both failures throw, so both send the alert, but they say different things:
+
+| Meta's answer | Error | What the alert says |
+|---|---|---|
+| Rejects the token (codes 190, 102, 463, 467) | `InstagramAuthError`, no retry; the reason goes to `social_tokens.last_error` | Meta rejected it with N days left, plus the full rotation recipe |
+| No answer, a 5xx, a page that is not JSON, any other Graph error, or no account in the body | plain `Error`; nothing is written to the row | It could not ask. The token may be fine; look into it if it repeats |
+
+It has its own `retryOn` because `isRetryableError` does not recognize a network cut in native `fetch`: the message is «fetch failed» and the code sits in `err.cause`. Measured on 21-dic-2026 with invented tokens: Meta validates the token before it looks at the path (a bad token gets a 190 even on a URL that does not exist). Hence the inference, not measured, that a «too young» answer comes only from a token Meta accepts, so that branch does not ask again.
 
 ## Publishing Pipeline (3 steps)
 
@@ -184,15 +195,15 @@ All routes require admin or editor role (`requireAuth, requireRole('admin', 'edi
 
 ## Common Issues
 
-**Token expiry:** Long-lived tokens expire after 60 days. The `instagram_refresh_token` job now renews the token before that happens, so this should not recur. Symptom when it does: every Instagram operation fails with `InstagramAuthError` and Graph API code 190 (`"Error validating access token: Session has expired on …"`).
+**Dead token (expired or invalidated):** every Instagram operation fails with `InstagramAuthError` and Graph API code 190: «Session has expired on …» when it reached its 60 days, «The session has been invalidated …» when Meta killed it earlier (a password change or a security decision of Meta's). The `instagram_refresh_token` job prevents the first and reports either within a day.
 
-Fix: generate a new long-lived token in the Meta Developer Console, update `INSTAGRAM_ACCESS_TOKEN`, and delete the stale row from `social_tokens` (otherwise the expired DB value keeps winning over the new env var):
+Fix: generate a new long-lived token in the Meta Developer Console, update `INSTAGRAM_ACCESS_TOKEN`, delete the stale row from `social_tokens` (otherwise the dead DB value keeps winning over the new env var) and restart the backend, which reads the variable at startup:
 
 ```sql
 DELETE FROM social_tokens WHERE provider = 'instagram';
 ```
 
-This happened once, in July 2026: the token expired on 18-Jul and posting stayed broken for 12 days with no alert, because `updateMetrics()` swallowed the per-post error and the job kept reporting success. Both gaps are now closed — the refresh job and the typed auth error that aborts the loop.
+It happened twice. In July 2026 the token expired on 18-Jul and posting stayed broken for 12 days with no alert, because `updateMetrics()` swallowed the per-post error and the job kept reporting success; the refresh job and the typed auth error that aborts the loop closed those two gaps. In December 2026 Meta invalidated it before its date and the refresh job did not notice, because it only read the date; the daily question to Meta closes that one.
 
 **R2 image URLs not accessible:** The Graph API fetches images from the provided URLs at publish time. If R2 public bucket access is misconfigured or the URL is not publicly reachable, carousel item creation fails with "Failed to create carousel item". Verify R2 bucket is public and `R2_PUBLIC_URL` is correct.
 
@@ -204,9 +215,9 @@ This happened once, in July 2026: the token expired on 18-Jul and posting stayed
 
 | File | Role |
 |------|------|
-| `server/src/lib/instagram.ts` | Low-level Graph API calls (create containers, publish, fetch metrics, refresh token, `InstagramAuthError`) |
+| `server/src/lib/instagram.ts` | Low-level Graph API calls (create containers, publish, fetch metrics, refresh and verify the token, `InstagramAuthError`) |
 | `server/src/lib/socialToken.ts` | Persistence for refreshed tokens (`social_tokens` table, raw SQL) |
-| `server/src/jobs/instagramRefreshToken.ts` | Daily token-renewal job (`instagram_refresh_token`) |
+| `server/src/jobs/instagramRefreshToken.ts` | Daily token check and renewal (`instagram_refresh_token`) |
 | `server/src/services/instagram.ts` | Business logic: draft generation, caption LLM, metrics, CRUD |
 | `server/src/routes/admin/instagram.ts` | Admin API route handlers |
 | `server/src/jobs/socialAutoPost.ts` | Unified auto-post job (all social channels) |

@@ -426,6 +426,10 @@ rule InstagramPublishesInBackground {
 --   | Mastodon  | never    | n/a              | none needed        |
 --   | Twitter   | never    | n/a              | none needed        |
 --
+-- "Expires" is the latest a token can last, not a promise that it will: a
+-- platform can invalidate one before its date. A stored date never proves
+-- that a credential works; only the platform's answer does.
+--
 -- Facebook is "maybe" on purpose: a Page token derived from a user token
 -- expires, and one issued to a system user does not. The check has to handle
 -- both, and an absent expiry is not an expired token.
@@ -498,11 +502,39 @@ rule RefreshInstagramToken {
     else if token.days_left <= 0:
         ensures: reject("Token expired, automatic refresh no longer possible")
 
+    -- Not due for renewal, so nothing else would ask the platform today.
     else if token.days_left > config.token_refresh_threshold.days:
-        ensures: no_op                                   -- still fresh
+        ensures: VerifyInstagramToken()
 
     else:
         ensures: RenewInstagramToken()
+}
+
+-- December 2026: the platform invalidated the token almost two months
+-- before its date. Every post was rejected while the stored row said "no
+-- error" and this job, which only read the date, reported success.
+--
+-- Invariant: a run that ends well got an answer from the platform that
+-- accepts the token in use: it renewed it, it named the account, or it said
+-- the token is too new to renew, which presupposes a valid one.
+--
+-- Not being able to ask fails the job too, because a check that did not
+-- happen cannot report success. But it is not evidence of a dead token: it
+-- records nothing on the token and does not ask for a rotation.
+rule VerifyInstagramToken {
+    when: VerifyInstagramToken()
+
+    let answer = Platform.who_owns(current_token)
+
+    if answer is AuthError:
+        ensures: SocialToken.last_error = answer          -- token itself untouched
+        ensures: reject("Token rejected before its date: mint a new one")
+
+    else if answer is error:
+        ensures: reject("Could not ask the platform: token state unknown")
+
+    else:
+        ensures: no_op                                   -- healthy
 }
 
 rule RenewInstagramToken {

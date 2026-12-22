@@ -7,13 +7,16 @@ class InstagramTokenTooYoungError extends Error {
   }
 }
 
+class InstagramAuthError extends Error {}
+
 const mockLib = vi.hoisted(() => ({
   getTokenStatus: vi.fn(),
   refreshAccessToken: vi.fn(),
+  verifyAccessToken: vi.fn(),
   isInstagramConfigured: vi.fn(() => true),
 }))
 
-vi.mock('../lib/instagram.js', () => ({ ...mockLib, InstagramTokenTooYoungError }))
+vi.mock('../lib/instagram.js', () => ({ ...mockLib, InstagramTokenTooYoungError, InstagramAuthError }))
 vi.mock('../lib/logger.js', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
@@ -32,6 +35,7 @@ describe('runInstagramRefreshToken', () => {
       daysLeft: 60,
       source: 'db',
     })
+    mockLib.verifyAccessToken.mockResolvedValue('impactoindigena.news')
   })
 
   it('does not spend a refresh call while the token is still fresh', async () => {
@@ -64,8 +68,63 @@ describe('runInstagramRefreshToken', () => {
   it('throws (so the scheduler alerts) when the token already expired', async () => {
     mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: -12, source: 'db' })
 
-    await expect(runInstagramRefreshToken()).rejects.toThrow(/expired 12 day\(s\) ago/)
+    await expect(runInstagramRefreshToken()).rejects.toThrow(/venció hace 12 días/)
     expect(mockLib.refreshAccessToken).not.toHaveBeenCalled()
+  })
+
+  // B2. Un control que solo mira la fecha da por sano un token que Meta invalidó.
+  describe('los días en que no toca renovar, le pregunta a Meta', () => {
+    beforeEach(() => {
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 55, source: 'db' })
+    })
+
+    it('si Meta lo acepta, termina en verde', async () => {
+      await expect(runInstagramRefreshToken()).resolves.toBeUndefined()
+      expect(mockLib.verifyAccessToken).toHaveBeenCalledTimes(1)
+    })
+
+    it('si Meta lo rechaza, falla para que salga la alerta', async () => {
+      mockLib.verifyAccessToken.mockRejectedValue(new InstagramAuthError('{"code":190}'))
+
+      await expect(runInstagramRefreshToken()).rejects.toThrow(/Meta rechazó el token.*le quedan 55 días.*"code":190/)
+      expect(mockLib.refreshAccessToken).not.toHaveBeenCalled()
+    })
+
+    it('si no se pudo preguntar, avisa, pero sin decir que el token murió', async () => {
+      mockLib.verifyAccessToken.mockRejectedValue(new TypeError('fetch failed'))
+
+      const err: Error = await runInstagramRefreshToken().then(() => { throw new Error('salió en verde') }, (e) => e)
+
+      expect(err.message).toMatch(/No se pudo comprobar.*fetch failed/)
+      expect(err.message).not.toMatch(/rechazó|reponerlo/)
+    })
+  })
+
+  // Renovar ya es preguntarle a Meta: una segunda llamada no agrega nada.
+  it('el día que toca renovar no pregunta aparte', async () => {
+    mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 15, source: 'db' })
+
+    await runInstagramRefreshToken()
+
+    expect(mockLib.verifyAccessToken).not.toHaveBeenCalled()
+  })
+
+  // Sin borrar la fila, el valor muerto de la base le gana al nuevo y el canal no
+  // revive (`.specs/social-posting.allium`, ManualRotation).
+  it.each([
+    ['vencido', () => mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: -1, source: 'db' })],
+    ['invalidado', () => {
+      mockLib.getTokenStatus.mockResolvedValue({ expiresAt: new Date(), daysLeft: 55, source: 'db' })
+      mockLib.verifyAccessToken.mockRejectedValue(new InstagramAuthError('190'))
+    }],
+  ])('la alerta de un token %s trae la receta completa', async (_caso, preparar) => {
+    preparar()
+
+    const err: Error = await runInstagramRefreshToken().then(() => { throw new Error('salió en verde') }, (e) => e)
+
+    for (const paso of ['consola de Meta', 'INSTAGRAM_ACCESS_TOKEN', 'borrar la fila de social_tokens', 'reiniciar']) {
+      expect(err.message).toContain(paso)
+    }
   })
 
   // Escenario del día siguiente a rotar el token a mano: Meta no renueva un
