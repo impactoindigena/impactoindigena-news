@@ -1,12 +1,18 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import request from 'supertest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 vi.mock('express-rate-limit', () => ({
   default: () => (_req: any, _res: any, next: any) => next(),
 }))
-vi.mock('./lib/prisma.js', () => ({ default: { $disconnect: vi.fn() } }))
+// Las dos rutas de fichas leen la nota, y `/story-html` además cuenta la visita.
+const mockPrisma = vi.hoisted(() => ({
+  $disconnect: vi.fn(),
+  story: { findUnique: vi.fn() },
+  $executeRaw: vi.fn(async () => 1),
+}))
+vi.mock('./lib/prisma.js', () => ({ default: mockPrisma }))
 vi.mock('./services/crawler.js', () => ({ crawlFeed: vi.fn(), crawlAllDueFeeds: vi.fn(), crawlUrl: vi.fn() }))
 vi.mock('./services/analysis.js', () => ({
   preAssessStories: vi.fn(), assessStory: vi.fn(), selectStories: vi.fn(),
@@ -125,5 +131,117 @@ describe('CSP del servidor: no deja salir a terceros nada que el sitio no deje',
     expect(salidas(abierta, 'font-src').filter((f) => !salidas(sitio, 'font-src').includes(f))).toEqual(['https:'])
     // Una directiva que falta hereda `default-src`: no abre nada por omisión.
     expect(salidas(sitio, 'frame-src')).toEqual([])
+  })
+})
+
+// Las fichas tienen dos caminos, y los dos los arma este servidor. `/story-html`
+// es el de los lectores y nunca tuvo política propia. `/stories/:slug`, el de los
+// bots de cuando el backend vivía en otro origen que el sitio, escribió la suya
+// hasta el 22-dic-2026: `connect-src` y `font-src` abiertos a cualquier origen
+// HTTPS, y sin `form-action` ni `base-uri`, que no heredan de `default-src`. No la
+// miraba nadie, porque la que se vigilaba era la de helmet.
+//
+// Por eso acá no se compara directiva por directiva: se exige que sea la misma.
+// Una sola política, que el bloque de arriba ya ata a la del sitio.
+describe('CSP del servidor: las fichas salen con la misma que todo lo demás', () => {
+  const SHELL =
+    '<!DOCTYPE html><html><head><title>Portada</title>' +
+    '<script type="module" crossorigin="" src="/assets/index-abc123.js"></script></head>' +
+    '<body><div id="root"><main><h1>Portada</h1></main></div></body></html>'
+  const NAVEGADOR =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15'
+  const BOT = 'LinkedInBot/1.0'
+
+  /** La app recién importada, con una nota publicada y el shell que devuelve `fetch` (null: no hay red). */
+  async function appConShell(shell: string | null) {
+    process.env.R2_PUBLIC_URL = `${r2DelSitio}/`
+    vi.resetModules()
+    mockPrisma.story.findUnique.mockResolvedValue({
+      slug: 'una-nota',
+      title: 'Una nota',
+      titleLabel: 'tierra',
+      summary: 'El resumen de la nota.',
+      imageUrl: `${r2DelSitio}/social/oghero-una-nota.jpg`,
+      datePublished: new Date('2026-12-01T12:00:00Z'),
+      status: 'published',
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (shell === null) throw new Error('sin red')
+      return { ok: true, text: async () => shell }
+    }))
+    const { default: app } = await import('./app.js')
+    return app
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  const caminos = [
+    ['/api/og/story-html, el de los lectores', '/api/og/story-html?slug=una-nota', NAVEGADOR],
+    ['/api/og/stories/:slug, el de los bots', '/api/og/stories/una-nota', BOT],
+    ['/api/og/stories/:slug con _r=1, la vuelta que recibe un navegador', '/api/og/stories/una-nota?_r=1', NAVEGADOR],
+    ['/og/stories/:slug, el otro montaje de la misma ruta', '/og/stories/una-nota', BOT],
+  ] as const
+
+  for (const [nombre, ruta, agente] of caminos) {
+    it(nombre, async () => {
+      const app = await appConShell(SHELL)
+      const delServidor = (await request(app).get('/api/nonexistent-route')).headers['content-security-policy']
+      const res = await request(app).get(ruta).set('User-Agent', agente)
+
+      expect(res.status).toBe(200)
+      expect(res.text).toContain('property="og:title" content="Tierra: Una nota"')
+      expect(delServidor).toContain("default-src 'self'")
+      expect(res.headers['content-security-policy']).toBe(delServidor)
+    })
+  }
+
+  it('la página mínima de la ruta de bots, cuando no se pudo traer el shell', async () => {
+    const app = await appConShell(null)
+    const delServidor = (await request(app).get('/api/nonexistent-route')).headers['content-security-policy']
+    const res = await request(app).get('/api/og/stories/una-nota').set('User-Agent', BOT)
+
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('http-equiv="refresh"')
+    expect(res.headers['content-security-policy']).toBe(delServidor)
+  })
+})
+
+// El recorrido es el complemento barato del bloque de arriba, que solo pide las
+// rutas que conoce: cualquier archivo del servidor que nombre la cabecera, para
+// ponerla o para quitarla, hace caer esta prueba. Quitarla ya pasó: la ruta de
+// bots la borraba entera (hallazgo LOW-2 de la auditoría del 4-may-2026) antes de
+// escribir la suya.
+//
+// No lee intenciones. Un comentario que nombre la cabecera también la hace caer:
+// en un comentario se dice «CSP». Y no ve un nombre armado por partes.
+describe('CSP del servidor: se decide en un solo archivo', () => {
+  const RAIZ = fileURLToPath(new URL('.', import.meta.url))
+  const NOMBRA_LA_CABECERA = /content-security-policy/i
+  const CONFIGURA_HELMET = /contentSecurityPolicy/
+
+  /** Los `.ts` del servidor que no son pruebas, con su ruta desde `server/src/`. */
+  function fuentes(carpeta = ''): string[] {
+    return readdirSync(RAIZ + carpeta, { withFileTypes: true }).flatMap((entrada) => {
+      const ruta = carpeta + entrada.name
+      if (entrada.isDirectory()) return fuentes(`${ruta}/`)
+      const esFuente = ruta.endsWith('.ts') && !ruta.endsWith('.test.ts') && !ruta.endsWith('.d.ts')
+      return esFuente ? [ruta] : []
+    })
+  }
+
+  it('solo app.ts la configura, y ningún otro archivo nombra la cabecera', () => {
+    const archivos = fuentes()
+    // El recorrido ve el servidor entero, no una carpeta: el 22-dic-2026 eran 370.
+    expect(archivos.length).toBeGreaterThan(200)
+    const leer = (archivo: string) => readFileSync(RAIZ + archivo, 'utf-8')
+
+    expect(archivos.filter((archivo) => CONFIGURA_HELMET.test(leer(archivo)))).toEqual(['app.ts'])
+    expect(archivos.filter((archivo) => NOMBRA_LA_CABECERA.test(leer(archivo)))).toEqual([])
+  })
+
+  it('control: la línea que tenía la ruta de bots se nota, y la que la borraba también', () => {
+    expect(NOMBRA_LA_CABECERA.test("res.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' https:`)")).toBe(true)
+    expect(NOMBRA_LA_CABECERA.test("res.removeHeader('content-security-policy')")).toBe(true)
+    expect(NOMBRA_LA_CABECERA.test('// Sin CSP propia: sale con la del servidor.')).toBe(false)
   })
 })

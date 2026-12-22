@@ -66,7 +66,17 @@ Use em dashes sparingly in user-facing copy. One per paragraph at most. Overuse 
 
 ## Security Headers (`_headers` and `_middleware.ts`)
 
-Since the move to Cloudflare Pages (24-nov-2026) the frontend's headers live in two places that must match: `client/public/_headers` (static files) and `CABECERAS_SEGURIDAD` in `client/functions/_middleware.ts` (whatever the Functions build: `/api/*`, `/stories/*`, sitemaps, feeds). `middleware-sondas.test.ts` fails if they differ. The backend has its own set via helmet in `server/src/app.ts` — those only cover API responses, so the HTML needs its own.
+Since the move to Cloudflare Pages (24-nov-2026) the frontend's headers live in two places that must match: `client/public/_headers` (static files) and `CABECERAS_SEGURIDAD` in `client/functions/_middleware.ts` (whatever the Functions build: `/api/*`, `/stories/*`, sitemaps, feeds). `middleware-sondas.test.ts` fails if they differ.
+
+**There is a third place, and it is the one the reader of a story gets.** The backend sets its own headers via helmet in `server/src/app.ts`, and the Function only adds the headers a response does not already carry (`_middleware.ts`, the `if (!salida.headers.has(nombre))` loop). So a story page (`/stories/*`, built by `/api/og/story-html`) reaches the browser with the **server's** CSP, not the one in `_headers`. Measured in production on 22-dic-2026; until then this section said helmet only covered API responses. Two doors were open that the static pages did not have: helmet left `font-src` at its default (`'self' https: data:`), and the legacy bot route `/api/og/stories/:slug` wrote a policy of its own, with `connect-src` and `font-src` open to any HTTPS origin.
+
+The server now has one policy, written in `app.ts` and nowhere else. Three locks hold it:
+
+- `server/src/app.csp.test.ts` fails if the server lets out anything the site does not, if either story route answers with a different policy than the rest of the server, or if any server file other than `app.ts` names the header (to set it or to remove it).
+- `client/src/lib/terceros.test.ts` pins what the site's own CSP lets out, and ties every external resource the client names to a row of the processors table in the Privacy Policy.
+- `middleware-sondas.test.ts` keeps `_headers` and the Function equal, as before.
+
+What none of them sees is an address that arrives as data: `img-src` stays open to any HTTPS origin (next table).
 
 **The CSP is calibrated against what the page actually loads.** Verified before setting it, and worth re-verifying if you add a third-party script, embed, or font host:
 
