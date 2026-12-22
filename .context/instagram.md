@@ -4,7 +4,7 @@
 
 ## Overview
 
-Automated and manual posting of stories to Instagram via the Graph API v21.0. Every post is a **carousel built from the original article** — the same text, guards and slides as the panel's story carousel ([`story-carousel.md`](story-carousel.md)) — with a caption written from that same article. Slides are stored in Cloudflare R2. The post pipeline follows the unified draft-review-publish pattern shared with Bluesky, Mastodon, and Twitter.
+Automated and manual posting of stories to Instagram via the Graph API (v27.0, see [Graph API version](#graph-api-version)). Every post is a **carousel built from the original article** — the same text, guards and slides as the panel's story carousel ([`story-carousel.md`](story-carousel.md)) — with a caption written from that same article. Slides are stored in Cloudflare R2. The post pipeline follows the unified draft-review-publish pattern shared with Bluesky, Mastodon, and Twitter.
 
 > **Desde el 25-oct-2026 (decisión del director).** Hasta ese día el carrusel se armaba con el resumen y las razones que escribe la IA de Voces, con una portada de IA (`gpt-image-2`), sin nombrar al medio y con una lámina de cierre que decía dos afirmaciones que el director retiró del sitio el 4-oct. El 24-oct se publicó así una lámina que decía solo «limitingFactors» (una clave del esquema que el modelo coló en las razones) y una portada con uniformados y una retroexcavadora que el artículo de Radio Kurruf no reporta. Ver «Rejected» abajo.
 
@@ -134,12 +134,40 @@ The Graph API requires a **3-step publish flow** with deliberate delays:
 
 **After either flow (11B31, 13-dic-2026):** `readPermalink()` does `GET /{postId}?fields=permalink` and keeps the real link (`https://www.instagram.com/p/<shortcode>/`). Until then the permalink was built from the numeric id, and Instagram identifies its posts by a different short code, so «Ver en Instagram» probably did not open the post (not checkable without a session). The read **never throws**: it runs after `media_publish`, when the post is already live, and an error `withRetry` retries (a network cut) would redo the whole pipeline and publish the carousel twice. On any failure, or if the value is not an `https` link to `instagram.com`, it logs a warning and keeps the old link built from the numeric id, because the panel reads «has a permalink» as «published» (`StoryEditForm`). The `permalink` of posts already published before this change stays the old, possibly wrong, link; nothing rewrites them.
 
-**Base URL:** `https://graph.instagram.com/v21.0`
+**Base URL:** `https://graph.instagram.com/v27.0`. `instagram.ts` does not spell the version out: it takes it from `META_GRAPH_VERSION`, see [Graph API version](#graph-api-version).
 
 **Retry:** `withRetry({ retries: 2, baseDelayMs: 3000 })` wraps the full pipeline.
 
 On success: `InstagramPost.status → 'published'`, `instagramPostId`, `permalink`, `publishedAt` set.
 On failure: `InstagramPost.status → 'failed'`, `error` field set with the raw error message.
+
+## Graph API version
+
+**One constant for Instagram and Facebook:** `META_GRAPH_VERSION` in `server/src/lib/metaGraph.ts`, `v27.0` since 22-dic-2026 (B40). Until that day each library had its own `'v21.0'`, and nothing stopped one from moving without the other. It is not an env var on purpose: a version change is a contract change with Meta, so it is read, tested and deployed as code, and the server cannot end up asking for a version the repo does not name.
+
+**Why it moved.** Meta retires v21.0 on 21-ene-2027. A retired version is not cut off: Meta answers it with the oldest version still alive. Measured without credentials on `graph.facebook.com` on 22-dic-2026: v1.0 and v20.0 answered as v21.0, v22.0 to v27.0 answered as themselves, v28.0 does not exist yet. Left alone, from that day Meta would have answered the site as v22.0, with changes nobody had read, and the same again at every retirement.
+
+| Version | Released | Retired |
+|---|---|---|
+| v27.0 | 4-nov-2026 | no date yet |
+| v26.0 | 29-jul-2026 | no date yet |
+| v25.0 | 18-feb-2026 | 29-jul-2028 |
+| v24.0 | 8-oct-2025 | 18-feb-2028 |
+| v23.0 | 29-may-2025 | 8-oct-2027 |
+| v22.0 | 21-ene-2025 | 20-may-2027 |
+| v21.0 | 2-oct-2024 | 21-ene-2027 |
+
+Source: Meta's Graph API changelog, read on 22-dic-2026. The five versions with a retirement date live between 27 and 30 months.
+
+**What carries the version.** Six calls: on Instagram, `POST /{userId}/media`, `POST /{userId}/media_publish` and `GET /{mediaId}` (permalink and metrics); on Facebook, `GET /debug_token`, `POST /{pageId}/feed` and `GET /{postId}` (metrics). `/refresh_access_token` and `/me` go without a version, so the daily token check does not depend on it. `instagram.test.ts` and `facebook.test.ts` pin both facts, and `metaGraph.test.ts` pins the shape of the constant: `v27`, `27.0` and `v027.0` get «Unknown path components» from Meta (measured the same day).
+
+**What was read before choosing v27.0.** The Graph API changelog of every version from v22.0 to v27.0, and the Instagram Platform changelog. None of the versioned changes touches those six calls: they are about Instagram insights metrics and legacy v1.0 endpoints (v22.0), certificate transparency and live video overlays (v24.0), Page, post, video and stories insights, `metadata=1` and webhook mTLS (v25.0), commerce orders, Rights Manager, legacy protocol traits and legacy Page fields (v26.0), and lead form codes, an `is_ai_generated` flag when editing a post and one video metric (v27.0); v23.0 changed nothing in the Graph API. The site uses none of them: its post metrics are public fields, not Insights. The Instagram Platform entries apply to every version, except the two of v22.0.
+
+**What could not be tested.** The real token lives on the server, so no call with the new version ran against Meta before the deploy. The first evidence comes after it: `instagram_update_metrics` (every six hours), `facebook_check_token` (daily) and the next carousel and Page post. Rolling back is reverting the commit.
+
+**To watch on the first carousel after a version change.** Each slide is created with `media_type: 'IMAGE'`. Meta's reference for `POST /{ig-user-id}/media`, read on 22-dic-2026, lists only `CAROUSEL`, `REELS` and `STORIES` as values of `media_type`: `IMAGE` is not among them. Meta accepted it on v21.0 (carousels went out from 18-dic-2026). It was left as is so that a failure after the version change has one cause to look at, not two. If «Failed to create carousel item» shows up right after a version change, this is the first place to look.
+
+**Raising it again.** Read the changelog of every version in between, looking for those six calls and their parameters; change the constant; run the three test files; deploy; and look at the first metrics run and the first post.
 
 ## Database Model (`InstagramPost`)
 
@@ -218,6 +246,7 @@ It happened twice. In July 2026 the token expired on 18-Jul and posting stayed b
 | File | Role |
 |------|------|
 | `server/src/lib/instagram.ts` | Low-level Graph API calls (create containers, publish, fetch metrics, refresh and verify the token, `InstagramAuthError`) |
+| `server/src/lib/metaGraph.ts` | `META_GRAPH_VERSION`, the Graph API version shared with Facebook |
 | `server/src/lib/socialToken.ts` | Persistence for refreshed tokens (`social_tokens` table, raw SQL) |
 | `server/src/jobs/instagramRefreshToken.ts` | Daily token check and renewal (`instagram_refresh_token`) |
 | `server/src/services/instagram.ts` | Business logic: draft generation, caption LLM, metrics, CRUD |

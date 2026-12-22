@@ -2,12 +2,13 @@ import { config } from '../config.js'
 import { createLogger } from './logger.js'
 import { withRetry } from './retry.js'
 import { getStoredToken, saveToken, recordTokenError } from './socialToken.js'
+import { META_GRAPH_VERSION } from './metaGraph.js'
 
 const log = createLogger('facebook')
 
 const PROVIDER = 'facebook'
 const GRAPH_BASE = 'https://graph.facebook.com'
-const GRAPH_VERSION = 'v21.0'
+const GRAPH_VERSION = META_GRAPH_VERSION
 
 /**
  * Publicación en una PÁGINA de Facebook vía Graph API.

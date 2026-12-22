@@ -4,7 +4,7 @@
 
 ## Overview
 
-Posting of stories to a Facebook **Page** via the Graph API v21.0. Each post is text plus the story link; Facebook renders the link card. Drafts are reviewed at `/admin/facebook` and the unified `social_auto_post` job can post automatically when enabled.
+Posting of stories to a Facebook **Page** via the Graph API. The version (v27.0 since 22-dic-2026) is one constant shared with Instagram, `META_GRAPH_VERSION` in `server/src/lib/metaGraph.ts`: the retirement dates, what was read before choosing it and how to raise it are in [`instagram.md`](instagram.md#graph-api-version). The three calls that carry it here are `GET /debug_token`, `POST /{pageId}/feed` and `GET /{postId}`, pinned by `server/src/lib/facebook.test.ts`. Each post is text plus the story link; Facebook renders the link card. Drafts are reviewed at `/admin/facebook` and the unified `social_auto_post` job can post automatically when enabled.
 
 **Groups cannot be automated, at all.** Meta shut down the Groups API (`publish_to_groups`) in April 2024. No app publishes to a group via API, and no amount of work changes that. Sharing to a group is a human pasting a link. This matters editorially: Impacto Indígena's real audience is in groups, so this channel does not reach them. Links shared by hand into groups must carry `?_r=social`, because Facebook's in-app browser sends no referrer and those visits otherwise land in "direct".
 
@@ -112,6 +112,7 @@ Migration: `20260803000000_add_facebook_posts` — table, indexes, FK, and both 
 | File | Role |
 |------|------|
 | `server/src/lib/facebook.ts` | Graph API calls, `FacebookAuthError`, token read + introspection |
+| `server/src/lib/metaGraph.ts` | `META_GRAPH_VERSION`, the Graph API version shared with Instagram |
 | `server/src/services/facebook.ts` | Draft generation, CRUD, publishing, metrics |
 | `server/src/prompts/facebook.ts` | Post prompt (outlet voice) |
 | `server/src/routes/admin/facebook.ts` | Admin API route handlers |

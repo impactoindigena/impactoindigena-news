@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { META_GRAPH_VERSION } from './metaGraph.js'
 
 const mockToken = vi.hoisted(() => ({
   getStoredToken: vi.fn(),
@@ -258,7 +259,7 @@ describe('permalink real de un post recién publicado', () => {
     await publicarCarrusel()
 
     const lectura = llamadas.find((l) => l.includes('fields=permalink'))
-    expect(lectura).toMatch(new RegExp(`^GET https://graph\\.instagram\\.com/v21\\.0/${POST_ID}\\?`))
+    expect(lectura?.startsWith(`GET https://graph.instagram.com/${META_GRAPH_VERSION}/${POST_ID}?`)).toBe(true)
     expect(lectura).toContain('access_token=env-token')
   })
 
@@ -422,5 +423,94 @@ describe('verifyAccessToken: preguntarle a Meta si el token sirve hoy', () => {
     expect(err).not.toBeInstanceOf(InstagramAuthError)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(mockToken.recordTokenError).not.toHaveBeenCalled()
+  })
+})
+
+describe('la versión de la Graph API que pide Instagram', () => {
+  const CON_VERSION = `https://graph.instagram.com/${META_GRAPH_VERSION}/`
+  const POST_ID = '17895695668004550'
+
+  // Graba cada URL pedida y responde como si Meta aceptara todo.
+  function grabarLlamadas() {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input)
+      urls.push(url)
+      if (url.includes('fields=permalink')) {
+        return { ok: true, json: async () => ({ permalink: 'https://www.instagram.com/p/DEhjQrAx0Zk/' }) }
+      }
+      if (url.includes('fields=like_count')) {
+        return { ok: true, json: async () => ({ like_count: 3, comments_count: 1 }) }
+      }
+      if (url.includes('/refresh_access_token')) {
+        return { ok: true, json: async () => ({ access_token: 'fresh-token', expires_in: 5_183_944 }) }
+      }
+      return { ok: true, json: async () => ({ id: POST_ID }) }
+    }))
+    return urls
+  }
+
+  // Publicar espera entre pasos: se adelantan los temporizadores y la promesa
+  // se recoge después, para no dejarla suelta si rechaza.
+  async function publicar<T>(accion: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers()
+    const resultado = accion().then((r) => ({ r }), (e: unknown) => ({ e }))
+    await vi.runAllTimersAsync()
+    const fin = await resultado
+    if ('e' in fin) throw fin.e
+    return fin.r
+  }
+
+  const sinVersion = (urls: string[]) => urls.filter((u) => !u.startsWith(CON_VERSION))
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockToken.getStoredToken.mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('el carrusel entero va a la versión fijada: láminas, contenedor, publicación y permalink', async () => {
+    const urls = grabarLlamadas()
+
+    await publicar(() => createCarouselPost(['https://r2.test/a.jpg', 'https://r2.test/b.jpg'], 'pie'))
+
+    expect(urls.filter((u) => u.includes('/1784/media?'))).toHaveLength(3) // dos láminas y el contenedor
+    expect(urls.filter((u) => u.includes('/1784/media_publish?'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes(`/${POST_ID}?fields=permalink`))).toHaveLength(1)
+    expect(sinVersion(urls)).toEqual([])
+  })
+
+  it('la imagen sencilla también: contenedor, publicación y permalink', async () => {
+    const urls = grabarLlamadas()
+
+    await publicar(() => createSingleImagePost('https://r2.test/a.jpg', 'pie'))
+
+    expect(urls.filter((u) => u.includes('/1784/media?'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes('/1784/media_publish?'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes(`/${POST_ID}?fields=permalink`))).toHaveLength(1)
+    expect(sinVersion(urls)).toEqual([])
+  })
+
+  it('las métricas de un post se leen en la misma versión, con los dos campos de siempre', async () => {
+    const urls = grabarLlamadas()
+
+    expect(await getPostMetrics(POST_ID)).toEqual({ likeCount: 3, commentCount: 1 })
+
+    expect(urls).toHaveLength(1)
+    expect(urls[0].startsWith(`${CON_VERSION}${POST_ID}?`)).toBe(true)
+    expect(new URL(urls[0]).searchParams.get('fields')).toBe('like_count,comments_count')
+  })
+
+  it('renovar el token va sin versión: subirla no lo toca', async () => {
+    const urls = grabarLlamadas()
+
+    await refreshAccessToken()
+
+    expect(urls).toHaveLength(1)
+    const url = new URL(urls[0])
+    expect(url.origin + url.pathname).toBe('https://graph.instagram.com/refresh_access_token')
   })
 })
