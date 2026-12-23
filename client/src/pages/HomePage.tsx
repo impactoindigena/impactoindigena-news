@@ -10,6 +10,7 @@ import type { PublicIssue } from '../lib/api'
 import type { PublicStory } from '@shared/types'
 import { getCategoryColor } from '../lib/category-colors'
 import { bajadaDelHero } from '../lib/story-summary'
+import { nombreDelMedio } from '../lib/nombre-del-medio'
 import { formatDate } from '../lib/format'
 import { getHeadline } from '../lib/title-label'
 import { recorteDeTarjeta, srcSetDeImagen } from '../lib/story-image'
@@ -173,7 +174,7 @@ function HeroSection({ story }: { story: PublicStory }) {
             {/* Byline */}
             <div className="flex items-center gap-2 font-dm-sans" style={{ fontSize: '11px', color: 'rgba(255,255,255,0.50)' }}>
               <a href={story.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:text-white/70 transition-colors">
-                {story.feed.displayTitle || story.feed.title}
+                {nombreDelMedio(story)}
               </a>
               {dateStr && <><span aria-hidden="true">·</span><span>{dateStr}</span></>}
             </div>

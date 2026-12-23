@@ -1,5 +1,6 @@
 import type { PublicStory } from '@shared/types'
 import { RELEVANCE_PUBLISH_MIN } from '@shared/constants'
+import { recortarEnPalabra } from '@shared/utils/tituloMeta'
 import { parsePoints, stripMarkdown, stripPrefix, limitSentences } from './parse-points'
 
 type CamposDeResumen = Pick<
@@ -40,15 +41,47 @@ export function resumenParaTarjeta(story: CamposDeResumen, isEn: boolean): strin
 
 type CamposDeBajada = Pick<
   PublicStory,
-  'relevanceReasons' | 'quote' | 'quoteEn' | 'summary' | 'summaryEn'
+  'relevance' | 'relevanceReasons' | 'relevanceSummaryEn' | 'quote' | 'quoteEn' | 'summary' | 'summaryEn'
 >
+
+/** Lo que se muestra del resumen plano cuando no hay nada mejor. */
+const LARGO_DEL_RESUMEN = 240
+
+/**
+ * «la demanda cuestiona…» → «La demanda cuestiona…». El modelo escribe en
+ * minuscula lo que sigue al rotulo en negrita, y aqui el rotulo no se muestra: el
+ * 22-dic-2026 empezaban asi 44 de las 158 bajadas de la portada. Salta los signos
+ * de apertura; si el texto empieza con una cifra no toca nada.
+ */
+function conMayusculaInicial(texto: string): string {
+  return texto.replace(/^([\s¿¡"“«‘'([]*)(\p{Ll})/u, (_, signos: string, letra: string) => signos + letra.toLocaleUpperCase('es'))
+}
+
+function bajadaEnEspanol(story: CamposDeBajada): string | null {
+  const primerPunto = story.relevanceReasons ? parsePoints(story.relevanceReasons)[0] : undefined
+  if (primerPunto) return limitSentences(stripPrefix(stripMarkdown(primerPunto)), 2)
+  if (story.quote) return `"${story.quote}"`
+  return story.summary ? recortarEnPalabra(story.summary, LARGO_DEL_RESUMEN) : null
+}
+
+/**
+ * `relevanceReasons` no se traduce, asi que en ingles va el mismo texto que ya
+ * usan las tarjetas, con su misma excepcion bajo el piso de relevancia.
+ */
+function bajadaEnIngles(story: CamposDeBajada): string | null {
+  if (story.relevanceSummaryEn && !bajoElPisoDeRelevancia(story)) return story.relevanceSummaryEn
+  if (story.quoteEn) return `"${story.quoteEn}"`
+  return story.summaryEn ? recortarEnPalabra(story.summaryEn, LARGO_DEL_RESUMEN) : null
+}
 
 /**
  * La bajada del hero de la portada: el texto bajo el titular grande.
  *
- * Tres fuentes, en este orden: el primer punto de `relevanceReasons` (hasta dos
- * frases, sin su rotulo en negrita), la cita entre comillas, y como ultimo
- * recurso los primeros 240 caracteres del resumen plano.
+ * Tres fuentes, en este orden: por que importa (en español, el primer punto de
+ * `relevanceReasons`, hasta dos frases y sin su rotulo en negrita; en ingles,
+ * `relevanceSummaryEn`), la cita entre comillas, y como ultimo recurso el comienzo
+ * del resumen plano. Una nota sin nada traducido muestra la bajada en español,
+ * igual que su titular.
  *
  * Vive aqui y no dentro de `HeroSection` desde el 22-dic-2026, cuando el
  * snapshot de la portada empezo a publicarse sin los campos que la portada no
@@ -60,14 +93,6 @@ type CamposDeBajada = Pick<
  * snapshots y compara el HTML.
  */
 export function bajadaDelHero(story: CamposDeBajada, isEn: boolean): string | null {
-  const displaySummary = (isEn && story.summaryEn) ? story.summaryEn : story.summary
-  const displayQuote = (isEn && story.quoteEn) ? story.quoteEn : story.quote
-
-  return story.relevanceReasons && parsePoints(story.relevanceReasons)[0]
-    ? limitSentences(stripPrefix(stripMarkdown(parsePoints(story.relevanceReasons)[0])), 2)
-    : displayQuote
-      ? `"${displayQuote}"`
-      : displaySummary
-        ? displaySummary.slice(0, 240)
-        : null
+  const bajada = (isEn && bajadaEnIngles(story)) || bajadaEnEspanol(story)
+  return bajada && conMayusculaInicial(bajada)
 }

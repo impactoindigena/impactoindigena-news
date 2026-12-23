@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { RELEVANCE_PUBLISH_MIN } from '@shared/constants'
-import { bajoElPisoDeRelevancia, resumenParaTarjeta } from './story-summary'
+import { bajadaDelHero, bajoElPisoDeRelevancia, resumenParaTarjeta } from './story-summary'
 
 // Caso real, medido en vivo el 5-oct-2026 (relevancia 2, publicada el 29-sep y
 // servida tambien por /api/feed/cambio-climatico).
@@ -62,5 +62,64 @@ describe('resumenParaTarjeta', () => {
 
   it('con relevancia desconocida se comporta como hasta ahora', () => {
     expect(resumenParaTarjeta({ ...juneau, relevance: null }, false)).toBe(juneau.relevanceSummary)
+  })
+})
+
+describe('bajadaDelHero', () => {
+  // Caso real: abrio la portada del 22-dic-2026 en minuscula, y en español para
+  // quien leia el sitio en ingles.
+  const alberta = {
+    relevance: 8,
+    relevanceReasons: '**Derechos territoriales y de agua en juego:** la demanda cuestiona si Alberta puede controlar ríos y cuencas. Segunda frase. Tercera frase.\n**Otro punto:** no va.',
+    relevanceSummaryEn: 'A lawsuit challenges whether Alberta can control rivers central to hunting and fishing.',
+    quote: 'El agua es nuestra',
+    quoteEn: 'The water is ours',
+    summary: 'Resumen plano en español.',
+    summaryEn: 'Plain summary in English.',
+  }
+  const sinIngles = { ...alberta, relevanceSummaryEn: null, quoteEn: null, summaryEn: null }
+
+  it('en español: el primer punto sin su rotulo, hasta dos frases y con mayuscula inicial', () => {
+    expect(bajadaDelHero(alberta, false)).toBe('La demanda cuestiona si Alberta puede controlar ríos y cuencas. Segunda frase.')
+  })
+
+  it('en ingles: el texto traducido, no el punto en español', () => {
+    expect(bajadaDelHero(alberta, true)).toBe(alberta.relevanceSummaryEn)
+  })
+
+  it('en ingles y bajo el piso no muestra la explicacion de por que NO importa', () => {
+    expect(bajadaDelHero({ ...alberta, relevance: RELEVANCE_PUBLISH_MIN - 1 }, true)).toBe('"The water is ours"')
+  })
+
+  it('en ingles sin esa explicacion sigue la cita y despues el resumen, los dos en ingles', () => {
+    expect(bajadaDelHero({ ...alberta, relevanceSummaryEn: null }, true)).toBe('"The water is ours"')
+    expect(bajadaDelHero({ ...alberta, relevanceSummaryEn: null, quoteEn: null }, true)).toBe('Plain summary in English.')
+  })
+
+  it('una nota sin nada traducido muestra la bajada en español, igual que su titular', () => {
+    expect(bajadaDelHero(sinIngles, true)).toBe(bajadaDelHero(alberta, false))
+  })
+
+  it('la mayuscula salta los signos de apertura y no toca una cifra ni lo que ya esta bien', () => {
+    const con = (texto: string) => bajadaDelHero({ ...sinIngles, relevanceReasons: `**Rótulo:** ${texto}` }, false)
+    expect(con('¿quién decide sobre el río?')).toBe('¿Quién decide sobre el río?')
+    expect(con('«área protegida» sin consulta.')).toBe('«Área protegida» sin consulta.')
+    expect(con('3.000 toneladas de mercurio.')).toBe('3.000 toneladas de mercurio.')
+    expect(con('ñuke mapu en disputa.')).toBe('Ñuke mapu en disputa.')
+    expect(con('El acuerdo reconoce derechos.')).toBe('El acuerdo reconoce derechos.')
+  })
+
+  it('sin puntos ni cita muestra el comienzo del resumen, sin cortar una palabra', () => {
+    const largo = 'La comunidad presentó un recurso de protección ante la corte. '.repeat(8)
+    const bajada = bajadaDelHero({ ...sinIngles, relevanceReasons: null, quote: null, summary: largo }, false)!
+    expect(bajada.length).toBeLessThanOrEqual(240)
+    expect(bajada).toMatch(/…$/)
+    expect(largo).toContain(`${bajada.slice(0, -1)} `)
+  })
+
+  it('sin ningun texto no hay bajada', () => {
+    const nada = { ...sinIngles, relevanceReasons: null, quote: null, summary: null } as unknown as typeof alberta
+    expect(bajadaDelHero(nada, false)).toBeNull()
+    expect(bajadaDelHero(nada, true)).toBeNull()
   })
 })

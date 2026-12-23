@@ -162,6 +162,60 @@ describe('la foto principal de la portada', () => {
   })
 })
 
+describe('la destacada nombra al medio y habla el idioma del lector', () => {
+  /** La portada con el mismo cambio hecho a todas sus historias. */
+  function conTodas(cambiar: (h: Record<string, unknown>, n: number) => void) {
+    const copia = JSON.parse(JSON.stringify(completo)) as typeof completo
+    let n = 0
+    for (const cubos of Object.values(copia.storiesByIssue))
+      for (const historias of Object.values(cubos))
+        for (const h of historias as Record<string, unknown>[]) cambiar(h, n++)
+    return copia
+  }
+
+  function destacada(payload: unknown, dial: number) {
+    const caja = document.createElement('div')
+    caja.innerHTML = htmlDeLaPortada(payload, dial)
+    const titular = caja.querySelector('h1')!
+    return {
+      pagina: caja.textContent,
+      bajada: titular.nextElementSibling?.textContent,
+      firma: titular.parentElement!.querySelector('a[target="_blank"]')?.textContent,
+    }
+  }
+
+  const DIALES = [0, 25, 50, 75, 100]
+
+  it('una nota que llegó por Google News va firmada por su medio, en todo el dial', () => {
+    const porBusqueda = conTodas((h) => {
+      h.feed = { ...(h.feed as object), title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News' }
+    })
+    for (const dial of DIALES) {
+      const d = destacada(porBusqueda, dial)
+      expect(d.firma, `dial ${dial}`).toBe('medio.example')
+      expect(d.pagina, `dial ${dial}`).not.toContain('Google News')
+    }
+  })
+
+  it('una fuente directa se firma con su nombre y no con su dominio', () => {
+    const directas = conTodas((h) => { h.feed = { ...(h.feed as object), title: 'Indian Country Today', displayTitle: null } })
+    for (const dial of DIALES) expect(destacada(directas, dial).firma, `dial ${dial}`).toBe('Indian Country Today')
+  })
+
+  it('con el sitio en inglés la bajada va en inglés, en todo el dial', async () => {
+    const traducidas = conTodas((h, n) => { h.relevance = 8; h.relevanceSummaryEn = `Why it matters ${n}.` })
+    await i18n.changeLanguage('en')
+    for (const dial of DIALES) expect(destacada(traducidas, dial).bajada, `dial ${dial}`).toMatch(/^Why it matters \d+\.$/)
+    await i18n.changeLanguage('es')
+    for (const dial of DIALES) expect(destacada(traducidas, dial).bajada, `dial ${dial}`).not.toContain('Why it matters')
+  })
+
+  it('en español la bajada empieza con mayúscula aunque el modelo la escriba en minúscula', () => {
+    const minusculas = conTodas((h) => { h.relevanceReasons = '**Agua en juego:** la demanda sigue abierta.' })
+    for (const dial of DIALES) expect(destacada(minusculas, dial).bajada, `dial ${dial}`).toBe('La demanda sigue abierta.')
+  })
+})
+
 describe('el titular no sale dos veces', () => {
   // La tarjeta `storycard-` lo trae impreso en su tercio inferior. La portada se
   // monta con todas las imagenes asi: el hero y los tres disenos de seccion.
