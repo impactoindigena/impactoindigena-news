@@ -6,7 +6,9 @@
  * búsqueda de Google News el modelo abre el texto con «Google News informa que…».
  * Medido el 23-dic-2026 en 900 noticias publicadas: 185 textos así, siempre al
  * comienzo, en español y en inglés. Es lo que se manda por WhatsApp, X y correo
- * desde la ficha, y sale también en la API y en los borradores de redes.
+ * desde la ficha, y sale también en la API y en los borradores de redes. A veces lo
+ * nombra por la otra mitad de la fuente, «Búsqueda Indígena informa que…», o pone
+ * «Artículo original informa que…»: 24 de 1.300.
  *
  * La frase se quita, no se cambia por el medio: el nombre suele ser un dominio, y
  * con «excelsior.com.mx informa que…» WhatsApp mostraría la vista previa del diario
@@ -21,11 +23,15 @@
  * tiene textos así y no se corrige la base por esto.
  */
 
-const ABRE_CON_EL_BUSCADOR = /^\s*google news\b/i
+const BUSQUEDA = '(?:b[úu]squeda ind[íi]gena|indigenous search)'
 
-/** «Google News informa que», con o sin «— Búsqueda Indígena», en los dos idiomas. */
-const FRASE_DEL_BUSCADOR =
-  /^\s*google news(?:\s*[—–-]?\s*(?:b[úu]squeda ind[íi]gena|indigenous search))?\s+\p{L}+\s+(?:que|that)\s+/iu
+/** Los nombres que no son de un medio, en los dos idiomas. */
+const NO_ES_UN_MEDIO = String.raw`^\s*(?:google news(?:\s*[—–-]?\s*${BUSQUEDA})?|${BUSQUEDA}|(?:el |the )?(?:art[íi]culo original|original article))`
+
+const ABRE_CON_EL_BUSCADOR = new RegExp(String.raw`${NO_ES_UN_MEDIO}\b`, 'iu')
+
+/** «Google News informa que», y lo mismo con los otros nombres. */
+const FRASE_DEL_BUSCADOR = new RegExp(String.raw`${NO_ES_UN_MEDIO}\s+\p{L}+\s+(?:que|that)\s+`, 'iu')
 
 /**
  * «Google News informa que el IEEM capacitó…» → «El IEEM capacitó…».

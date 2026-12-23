@@ -24,6 +24,18 @@ describe('sinBuscadorComoMedio', () => {
     }
   })
 
+  it('con los otros nombres que la IA le pone cuando no sabe el medio', () => {
+    for (const [texto, limpio] of [
+      ['Búsqueda Indígena informa que la Corte IDH volvió a exigir la devolución.', 'La Corte IDH volvió a exigir la devolución.'],
+      ['Búsqueda Indígena reports that the Court ruled.', 'The Court ruled.'],
+      ['Indigenous Search reports that the Court ruled.', 'The Court ruled.'],
+      ['Artículo original informa que Perú revisará un estudio.', 'Perú revisará un estudio.'],
+      ['The original article reports that Peru will review a study.', 'Peru will review a study.'],
+    ]) {
+      expect(sinBuscadorComoMedio(texto), texto).toBe(limpio)
+    }
+  })
+
   it('si la oración quedaría rota devuelve null, y quien llama usa el resumen', () => {
     for (const texto of [
       'Google News informa sobre la visita del papa León XIV a la Amazonía en 2026.',
@@ -31,6 +43,8 @@ describe('sinBuscadorComoMedio', () => {
       'Google News - Búsqueda Indígena informa conflicto territorial mapuche en Patagonia argentina.',
       'Google News reports on the visit of Pope Leo XIV.',
       'Google News informa que ',
+      'Búsqueda Indígena informa sobre la conmemoración del Año Nuevo Mapuche en Linares.',
+      'Búsqueda Indígena informa: en 2026 pidieron proteger bordados indígenas.',
     ]) {
       expect(sinBuscadorComoMedio(texto), texto).toBeNull()
     }
@@ -41,6 +55,8 @@ describe('sinBuscadorComoMedio', () => {
     expect(sinBuscadorComoMedio(directa)).toBe(directa)
     const sobreElBuscador = 'Un colectivo pide que Google News incluya medios en lenguas indígenas.'
     expect(sinBuscadorComoMedio(sobreElBuscador)).toBe(sobreElBuscador)
+    const medioDeVerdad = 'Source New Mexico informa que nueve pueblos podrán frenar el petróleo.'
+    expect(sinBuscadorComoMedio(medioDeVerdad)).toBe(medioDeVerdad)
   })
 
   it('sin texto, null', () => {
