@@ -12,7 +12,7 @@ import type { AuthorFeedResult } from '../lib/bluesky.js'
 import { TTLCache, cached } from '../lib/cache.js'
 import { limpiarPost } from '../lib/personasSensibles.js'
 import { nombreDelMedio } from '../lib/publisher.js'
-import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
+import { textoParaCompartir } from '../lib/textoParaCompartir.js'
 import { conAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 
@@ -331,7 +331,7 @@ export async function publishPost(postId: string) {
   const linkCard: LinkCardMeta = {
     uri: storyUrl,
     title: cardTitle,
-    description: sinBuscadorComoMedio(story.marketingBlurb) || story.summary || '',
+    description: textoParaCompartir(story.marketingBlurb) || story.summary || '',
   }
 
   /*

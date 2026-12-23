@@ -205,7 +205,9 @@ export const assessResultSchema = z.object({
   marketingBlurb: z
     .string()
     .describe(
-      "Texto plano en español, hasta 230 caracteres, que resume el punto clave del artículo original y el análisis de relevancia."
+      "Texto plano en español, hasta 230 caracteres, para acompañar la noticia cuando alguien la comparte. " +
+        "Una o dos oraciones completas: el hecho y, si el artículo lo dice, qué cambia o qué está en juego " +
+        "para los pueblos involucrados."
     ),
 });
 

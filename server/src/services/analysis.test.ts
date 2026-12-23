@@ -433,7 +433,7 @@ describe('assessStory', () => {
     )
   })
 
-  it('guarda el texto para compartir sin «Google News informa que» (B69, 23-dic-2026)', async () => {
+  it('guarda el texto para compartir sin «Google News informa que» y sin la nota (B69 y B73, 23-dic-2026)', async () => {
     const evaluacion = {
       publicationDate: '2026-12-22 00:00:00', quote: 'Cita', quoteAttribution: 'Artículo original', summary: 'Resumen.',
       factors: ['Factor.'], limitingFactors: ['Limitante.'], relevanceCalculation: ['Base: 5'], relevanceRating: 5,
@@ -441,6 +441,7 @@ describe('assessStory', () => {
     }
     const casos: [string, string | null][] = [
       ['Google News informa que el gobierno restituye tierras al Pueblo Yaqui.', 'El gobierno restituye tierras al Pueblo Yaqui.'],
+      ['Servindi informa que la corte falló. Relevancia moderada: caso local.', 'Servindi informa que la corte falló.'],
       ['Google News informa sobre la visita del papa a la Amazonía.', null],
       ['Mongabay informa que la selva se recupera.', 'Mongabay informa que la selva se recupera.'],
     ]

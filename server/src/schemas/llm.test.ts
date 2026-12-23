@@ -115,6 +115,22 @@ describe('capitalization guardrail in title guidance', () => {
   })
 })
 
+describe('el texto para compartir no pide la nota (B73, 23-dic-2026)', () => {
+  // La instrucción pedía condensar «el análisis de relevancia» y el modelo cerraba el
+  // texto con su puntaje: «Relevancia moderada: caso regional». Nombrarla para
+  // prohibirla la haría volver: en ese campo no se menciona, ni aquí ni en el prompt.
+  it('ni el esquema ni el prompt nombran la relevancia en ese campo', async () => {
+    const { buildAssessPrompt } = await import('../prompts/assess.js')
+    const prompt = buildAssessPrompt('t', 'c', 'medio', 'https://e.test/a', { factors: '', antifactors: '', ratings: '' })
+    const enElPrompt = prompt.slice(prompt.indexOf('Blurb de marketing'), prompt.indexOf('</ANALYSIS_REQUIREMENTS>'))
+    expect(enElPrompt).toContain('hasta 230 caracteres')
+    for (const texto of [enElPrompt, assessResultSchema.shape.marketingBlurb.description]) {
+      expect(texto).toContain('qué está en juego')
+      expect(texto).not.toMatch(/relevan|calificaci|puntaje/i)
+    }
+  })
+})
+
 describe('candado de los enums de clasificacion (preAssessResultSchema)', () => {
   // 12-oct-2026: 888 de 889 lotes caian porque UN articulo traia
   // `narrativeFrame: "calm"`, y los otros nueve volvian a la cola. El candado

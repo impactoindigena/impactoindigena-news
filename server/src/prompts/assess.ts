@@ -169,8 +169,10 @@ Título
 - REGLA DE PORCENTAJES: si un dato clave es un porcentaje o una fracción del total (ej. "el 44% son indígenas", "casi la mitad"), NO lo conviertas en una afirmación absoluta en el título. Preserva la proporción: en lugar de "72 ataques a defensores indígenas" escribe "72 ataques a defensores, casi la mitad indígenas".
 
 Blurb de marketing (hasta 230 caracteres)
-Una versión condensada del resumen y análisis de relevancia para redes sociales y newsletters.
-Alguna variación de "[Fuente] informa [punto clave]. [Resumen de relevancia]."
+- El texto que acompaña a la noticia cuando alguien la comparte por WhatsApp o en redes. Lo lee el público general.
+- Una o dos oraciones completas. La primera cuenta el hecho: "[Fuente] informa que [quién hizo qué]". La segunda dice qué cambia o qué está en juego para los pueblos involucrados, solo con lo que dice el artículo.
+- Si el artículo no dice qué cambia, basta con la primera.
+- Bien: "[Fuente] informa que un tribunal devolvió el cerro a la comunidad. Las familias podrán volver a hacer allí sus ceremonias."
 </ANALYSIS_REQUIREMENTS>
 
 <GUIDELINES>

@@ -556,7 +556,7 @@ describe('una nota que llegó por Google News nombra a su medio (B69, 23-dic-202
   const nota = {
     id: 'story-1', slug: 'nota', title: 'Título', titleLabel: null, sourceTitle: 'Original', summary: 'Resumen.',
     relevanceSummary: 'Importa.', emotionTag: 'calm', sourceUrl: 'https://www.excelsior.com.mx/nacional/nota',
-    marketingBlurb: 'Google News informa que el gobierno restituye tierras.',
+    marketingBlurb: 'Google News informa que el gobierno restituye tierras. Relevancia moderada: caso local.',
     feed: { title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News' }, issue: { name: 'Territorio' },
   }
 

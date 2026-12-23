@@ -105,9 +105,9 @@ describe('X · aviso de independencia (regla 2)', () => {
   })
 })
 
-describe('X · el texto de la noticia no nombra al buscador (B69, 23-dic-2026)', () => {
-  it('sin borrador de Bluesky usa el texto para compartir, sin «Google News informa que»', async () => {
-    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' })
+describe('X · el texto de la noticia no nombra al buscador ni trae la nota (B69 y B73, 23-dic-2026)', () => {
+  it('sin borrador de Bluesky usa el texto para compartir, limpio', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras. Relevancia moderada: caso local.' })
     mockPrisma.blueskyPost.findFirst.mockResolvedValue(null)
     await generateDraft('story-1')
     expect(mockPrisma.twitterPost.create.mock.calls[0][0].data.postText).toBe(`El gobierno restituye tierras.\n\n${URL_FICHA}`)

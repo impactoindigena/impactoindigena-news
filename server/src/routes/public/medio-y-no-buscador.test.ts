@@ -51,8 +51,8 @@ const BUSQUEDA = { title: 'Google News — Búsqueda Indígena', displayTitle: '
 const NOTICIAS = [
   {
     ...noticia('de-la-busqueda', 'https://www.excelsior.com.mx/nacional/nota', BUSQUEDA),
-    marketingBlurb: 'Google News informa que el gobierno restituye tierras al Pueblo Yaqui.',
-    marketingBlurbEn: 'Google News reports that the government returns land to the Yaqui People.',
+    marketingBlurb: 'Google News informa que el gobierno restituye tierras al Pueblo Yaqui. Relevancia moderada: falta la entrega.',
+    marketingBlurbEn: 'Google News reports that the government returns land to the Yaqui People. Moderate relevance: handover pending.',
   },
   noticia('con-nombre-propio', 'https://www.elpais.com/america/nota', BUSQUEDA),
   noticia('directa', 'https://ictnews.org/news/nota', { title: 'Indian Country Today', displayTitle: null }),
@@ -105,7 +105,7 @@ describe('las salidas públicas nombran al medio y no a Google News', () => {
   }
 })
 
-describe('el texto para compartir sale de la API sin «Google News informa que»', () => {
+describe('el texto para compartir sale de la API sin «Google News informa que» y sin la nota (B73)', () => {
   const limpio = {
     marketingBlurb: 'El gobierno restituye tierras al Pueblo Yaqui.',
     marketingBlurbEn: 'The government returns land to the Yaqui People.',

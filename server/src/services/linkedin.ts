@@ -11,7 +11,7 @@ import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 import { buildStoryCarouselForSocial, subirCarrusel, armadoDesdeElOriginal, carruselConAviso, StoryCarouselError } from './storyCarousel.js'
 import { config } from '../config.js'
 import { limpiarPost } from '../lib/personasSensibles.js'
-import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
+import { textoParaCompartir } from '../lib/textoParaCompartir.js'
 
 const log = createLogger('linkedin-service')
 
@@ -57,7 +57,7 @@ export async function generateDraft(storyId: string) {
     summary: story.summary,
     relevanceSummary: story.relevanceSummary,
     relevanceReasons: story.relevanceReasons,
-    marketingBlurb: sinBuscadorComoMedio(story.marketingBlurb),
+    marketingBlurb: textoParaCompartir(story.marketingBlurb),
     issueName: story.issue?.name ?? null,
     sourceCountry: story.feed?.url ?? null,
   })

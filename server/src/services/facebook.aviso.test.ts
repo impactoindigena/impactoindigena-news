@@ -85,9 +85,9 @@ describe('Facebook · aviso de independencia (regla 2)', () => {
   })
 })
 
-describe('Facebook · lo que recibe el modelo no nombra al buscador (B69, 23-dic-2026)', () => {
-  it('el texto para compartir llega sin «Google News informa que»', async () => {
-    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' })
+describe('Facebook · lo que recibe el modelo no nombra al buscador ni trae la nota (B69 y B73, 23-dic-2026)', () => {
+  it('el texto para compartir llega limpio', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras. Relevancia moderada: caso local.' })
     await generateDraft('story-1')
     expect(buildFacebookPostPrompt).toHaveBeenCalledWith(expect.objectContaining({ marketingBlurb: 'El gobierno restituye tierras.' }))
   })

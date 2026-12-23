@@ -329,21 +329,21 @@ describe('el aviso de independencia en el boletín', () => {
     expect(beta).not.toContain('Aviso de independencia')
   })
 
-  it('sin resumen de relevancia usa el texto para compartir, sin nombrar al buscador (B69)', async () => {
+  it('sin resumen de relevancia usa el texto para compartir, sin nombrar al buscador ni la nota (B69 y B73)', async () => {
     mockPrisma.newsletter.findUnique.mockResolvedValue(newsletter)
     mockPrisma.story.findMany.mockResolvedValue([
-      { ...nota('b', 'Beta'), relevanceSummary: null, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' },
+      { ...nota('b', 'Beta'), relevanceSummary: null, marketingBlurb: 'Google News informa que el gobierno restituye tierras. Relevancia moderada: caso local.' },
     ])
 
     const { content } = await generateContent('nl-1')
 
     expect(content).toContain('\n\nEl gobierno restituye tierras.')
-    expect(content).not.toContain('Google News')
+    expect(content).not.toMatch(/Google News|Relevancia moderada/)
     // Y lo mismo recibe el modelo que escribe la introducción.
     const modelo = vi.mocked(getLLMByTier).mock.results.at(-1)!.value as any
     const pedido = String(modelo.withStructuredOutput.mock.results[0].value.invoke.mock.calls[0][0][0].content)
     expect(pedido).toContain('El gobierno restituye tierras.')
-    expect(pedido).not.toContain('Google News')
+    expect(pedido).not.toMatch(/Google News|Relevancia moderada/)
   })
 
   it('si el aviso no se puede calcular, la edición no se genera', async () => {

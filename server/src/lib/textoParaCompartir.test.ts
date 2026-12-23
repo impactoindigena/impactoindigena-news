@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { conTextoParaCompartir, sinBuscadorComoMedio } from './textoParaCompartir.js'
+import { conTextoParaCompartir, sinBuscadorComoMedio, sinNotaDeRelevancia, textoParaCompartir } from './textoParaCompartir.js'
 
 /** Los textos son del archivo publicado, leídos por la API el 23-dic-2026. */
 describe('sinBuscadorComoMedio', () => {
@@ -48,12 +48,97 @@ describe('sinBuscadorComoMedio', () => {
   })
 })
 
+describe('sinNotaDeRelevancia (B73)', () => {
+  const HECHO = 'Servindi informa que la corte falló.'
+
+  it('quita la nota con todo lo que la explica, en los dos idiomas', () => {
+    for (const nota of [
+      'Relevancia: 6/10.',
+      'Relevancia 6/10: un paso histórico posible, pero aún sin votación.',
+      'Relevancia baja (4/10): historia de lengua minoritaria.',
+      'Calificación 5/10.',
+      'Relevancia moderada.',
+      'Relevancia media-alta.',
+      'Relevancia moderada: caso regional, sin avances judiciales aún.',
+      'Relevancia moderada para comunidades indígenas.',
+      'Relevancia local, con valor como modelo.',
+      'Relevancia: alta, con impacto nacional.',
+      'Relevancia: alta para la participación política indígena en Chile.',
+      'Alta relevancia por derechos territoriales.',
+      'Caso de alta relevancia para defensores indígenas.',
+      'Muy relevante para derechos territoriales indígenas.',
+      'Relevante, aunque sin propuesta concreta.',
+      'La relevancia para comunidades indígenas es limitada.',
+      'Relevance: 6/10.',
+      'Rating 5/10.',
+      'Moderate relevance: regional case, with no judicial progress yet.',
+      'Medium-high relevance.',
+      'Moderate-to-high relevance.',
+      'Local relevance, with value as a model.',
+      'Relevance: high, with national impact.',
+      'A case of high relevance for Indigenous defenders.',
+      'Highly relevant for Indigenous territorial rights.',
+      'Relevant, though without a concrete proposal.',
+      'The relevance to indigenous communities is limited.',
+    ]) {
+      expect(sinNotaDeRelevancia(`${HECHO} ${nota}`), nota).toBe(HECHO)
+    }
+  })
+
+  it('del rótulo sin nota quita solo el rótulo: lo que sigue dice por qué importa', () => {
+    for (const [antes, despues] of [
+      ['Relevancia: muestra cómo la ciencia comunitaria defiende el territorio.', 'Muestra cómo la ciencia comunitaria defiende el territorio.'],
+      ['Relevante: amplía la defensa legal de sus territorios.', 'Amplía la defensa legal de sus territorios.'],
+      ['Relevancia: 54% de estos proyectos están en tierras indígenas.', '54% de estos proyectos están en tierras indígenas.'],
+      ['Relevance: it affects lands and treaties.', 'It affects lands and treaties.'],
+      // Empiezan con una palabra de nivel, pero no califican la noticia.
+      ['Relevancia: alta participación de mujeres en la consulta.', 'Alta participación de mujeres en la consulta.'],
+      ['Relevance: local impact, useful for protecting territories.', 'Local impact, useful for protecting territories.'],
+    ]) {
+      expect(sinNotaDeRelevancia(`${HECHO} ${antes}`), antes).toBe(`${HECHO} ${despues}`)
+    }
+    expect(sinNotaDeRelevancia(`${HECHO} Relevancia: muestra la exclusión de las mujeres. Calificación 5/10.`))
+      .toBe(`${HECHO} Muestra la exclusión de las mujeres.`)
+  })
+
+  it('no toca lo que no es nota', () => {
+    for (const oracion of [
+      'Relevante para la protección territorial mapuche.',
+      'Es relevante por el uso de testigos anónimos contra el pueblo mapuche.',
+      'Alto impacto territorial.',
+      'El fallo destaca la relevancia local del cerro.',
+      'La evaluación del Estado le dio 6/10 al proyecto.',
+      'Leaders asked for the money to reach them directly and be relevant.',
+    ]) {
+      expect(sinNotaDeRelevancia(`${HECHO} ${oracion}`), oracion).toBe(`${HECHO} ${oracion}`)
+    }
+  })
+
+  it('reconoce el fin de la oración anterior aunque cierre comillas o una sigla', () => {
+    expect(sinNotaDeRelevancia('Dijo: «No nos iremos.» Relevancia moderada.')).toBe('Dijo: «No nos iremos.»')
+    expect(sinNotaDeRelevancia('La ley avanza en EE. UU. Relevancia moderada.')).toBe('La ley avanza en EE. UU.')
+  })
+
+  it('si solo había nota devuelve null, y sin texto también', () => {
+    for (const vacio of ['Relevancia moderada: caso regional.', 'Relevance: 6/10.', null, undefined, '']) {
+      expect(sinNotaDeRelevancia(vacio), String(vacio)).toBeNull()
+    }
+  })
+})
+
+describe('textoParaCompartir', () => {
+  it('quita las dos cosas: el buscador y la nota', () => {
+    expect(textoParaCompartir('Google News informa que el EZLN denuncia violencia. Relevancia moderada: sin decisiones legales aún.'))
+      .toBe('El EZLN denuncia violencia.')
+  })
+})
+
 describe('conTextoParaCompartir', () => {
   it('limpia cada idioma por separado y no toca lo demás', () => {
     const noticia = {
       id: 's1',
       summary: 'Resumen.',
-      marketingBlurb: 'Google News informa que el INPA halló malaria ligada al garimpo.',
+      marketingBlurb: 'Google News informa que el INPA halló malaria ligada al garimpo. Relevancia: 6/10.',
       marketingBlurbEn: 'Google News reports on malaria linked to illegal mining.',
     }
     expect(conTextoParaCompartir(noticia)).toEqual({
