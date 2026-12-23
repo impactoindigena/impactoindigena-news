@@ -1,4 +1,5 @@
 import type { PublicStory } from '@shared/types'
+import { origenDeImagen } from './story-image'
 
 const POSITIVE_TAGS = new Set(['uplifting', 'calm'])
 const NEGATIVE_TAGS = new Set(['frustrating', 'scary'])
@@ -114,13 +115,27 @@ export function pickHero(
    * nueva. Solo si NINGUNA candidata tiene imagen se cae a la primera, que es el
    * comportamiento anterior.
    *
+   * Y ENTRE LAS DE LA MISMA HORA, UNA SIN EL TITULAR IMPRESO (22-dic-2026). La
+   * tarjeta `storycard-` es la foto angosta del medio compuesta con nuestra
+   * marca y el titular; el hero escribe el suyo encima y se leia dos veces. Cada
+   * publicacion le pone la misma hora exacta a todas sus noticias, asi que el
+   * empate es lo normal y hasta ahora lo resolvia el orden de los temas. Si
+   * todas las empatadas son tarjetas queda la primera: por la imagen no se
+   * cambia a una noticia de otra publicacion.
+   *
    * OJO: esta eleccion esta replicada a mano en `public/preload-hero.js`, que
    * corre antes que el bundle y no puede importar nada. `preload-hero.test.ts`
    * ejecuta ese archivo y compara su eleccion contra esta funcion. Si cambias
    * una, cambia la otra o el preload del LCP apunta a una imagen distinta de la
    * que se pinta.
    */
-  return all.find((s) => s.imageUrl) ?? all[0]
+  const conImagen = all.filter((s) => s.imageUrl)
+  const primera = conImagen[0]
+  if (!primera) return all[0]
+
+  return (
+    conImagen.find((s) => momento(s) === momento(primera) && origenDeImagen(s.imageUrl) !== 'compuesta') ?? primera
+  )
 }
 
 /**
@@ -183,8 +198,10 @@ export function positivityToEmotionTags(positivity: number): string[] | undefine
   }
 }
 
+function momento(s: PublicStory): number {
+  return new Date(s.datePublished ?? s.dateCrawled).getTime()
+}
+
 function byDateDesc(a: PublicStory, b: PublicStory): number {
-  const da = new Date(a.datePublished ?? a.dateCrawled).getTime()
-  const db = new Date(b.datePublished ?? b.dateCrawled).getTime()
-  return db - da
+  return momento(b) - momento(a)
 }

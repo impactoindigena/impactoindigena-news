@@ -97,10 +97,24 @@
         // La mas reciente QUE TRAIGA IMAGEN, igual que `pickHero`. Antes se
         // miraba solo a[0]: si la mas nueva venia sin foto, no se precargaba
         // nada aunque la portada si fuera a pintar una.
+        //
+        // Y entre las de esa misma hora, la primera que no sea una tarjeta
+        // `storycard-`, que trae el titular impreso. Si todas lo son, queda la
+        // primera.
+        var T = /\.r2\.dev\/social\/storycard-/
         var u = null
+        var h = 0
         for (var t = 0; t < a.length; t++) {
-          if (a[t] && a[t].imageUrl) {
-            u = a[t].imageUrl
+          var y = a[t] && a[t].imageUrl
+          if (!y) continue
+          var f = new Date(a[t].datePublished || a[t].dateCrawled).getTime()
+          if (!u) {
+            u = y
+            h = f
+          }
+          if (f !== h) break
+          if (!T.test(y)) {
+            u = y
             break
           }
         }

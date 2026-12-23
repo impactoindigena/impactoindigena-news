@@ -22,6 +22,7 @@ import { PositivityProvider } from '../contexts/PositivityContext'
 import { CLAVE_DATOS_PORTADA, SELECTOR_FOTO_PRINCIPAL } from '../lib/arranque-portada'
 import { pickHero, type StoryBuckets } from '../lib/mix-stories'
 import { ISSUE_ORDER } from '../lib/issue-order'
+import { PREFIJO_COMPUESTA } from '../lib/story-image'
 import { compactarPortada } from '../../../server/src/lib/portada-compacta'
 
 vi.mock('../components/SubscribeProvider', () => ({
@@ -159,6 +160,28 @@ describe('la foto principal de la portada', () => {
     const destacada = pickHero(completo.storiesByIssue as unknown as Record<string, StoryBuckets>, 50)
     expect([...fotos].map((f) => f.getAttribute('src'))).toEqual([destacada?.imageUrl])
   })
+})
+
+describe('el titular no sale dos veces', () => {
+  // La tarjeta `storycard-` lo trae impreso en su tercio inferior. La portada se
+  // monta con todas las imagenes asi: el hero y los tres disenos de seccion.
+  const soloTarjetas = JSON.parse(
+    JSON.stringify(completo).replace(/https:\/\/cdn\.example\/social\/oghero-/g, `https://pub-abc.r2.dev/social/${PREFIJO_COMPUESTA}`),
+  )
+
+  for (const dial of [0, 25, 50, 75, 100]) {
+    it(`toda tarjeta va sin su franja impresa, con el dial en ${dial}`, () => {
+      const caja = document.createElement('div')
+      caja.innerHTML = htmlDeLaPortada(soloTarjetas, dial)
+      const tarjetas = [...caja.querySelectorAll<HTMLImageElement>(`img[src*="/${PREFIJO_COMPUESTA}"]`)]
+      expect(tarjetas.some((t) => t.matches(SELECTOR_FOTO_PRINCIPAL))).toBe(true)
+      expect(tarjetas.length).toBeGreaterThan(10)
+      for (const t of tarjetas) {
+        expect(t.style.height, t.outerHTML).toBe('150%')
+        expect(t.parentElement?.className, t.outerHTML).toContain('overflow-hidden')
+      }
+    })
+  }
 })
 
 describe('la portada pinta lo mismo con el snapshot compacto', () => {

@@ -7,7 +7,7 @@ import { formatDate, storyAgeMonths } from '../lib/format'
 import { getTitleLabel, getHeadline } from '../lib/title-label'
 import { isRead } from '../lib/reading-history'
 import { resumenParaTarjeta } from '../lib/story-summary'
-import { srcSetDeImagen } from '../lib/story-image'
+import { recorteDeTarjeta, srcSetDeImagen } from '../lib/story-image'
 import { estaPrerenderizando } from '../lib/prerender'
 import FeedFavicon from './FeedFavicon'
 import BookmarkButton from './BookmarkButton'
@@ -298,6 +298,8 @@ function CardImage({
       sizes={srcSet ? sizes : undefined}
       alt={alt}
       className={className}
+      // La tarjeta compuesta trae el titular impreso: se muestra sin esa franja.
+      style={recorteDeTarjeta(src)}
       /*
        * width y height NO fijan el tamaño -eso lo hace el CSS del contenedor-
        * sino la PROPORCION, que es lo que el navegador necesita para reservar

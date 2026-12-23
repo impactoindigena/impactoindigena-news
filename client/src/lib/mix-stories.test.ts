@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mixHomepageStories, filterStoriesByPositivity, pickHero, positivityToEmotionTags } from './mix-stories'
 import type { StoryBuckets } from './mix-stories'
+import { PREFIJO_COMPUESTA, PREFIJO_MEDIO } from './story-image'
 import type { PublicStory, EmotionTag } from '@shared/types'
 
 // ---------------------------------------------------------------------------
@@ -226,6 +227,72 @@ describe('pickHero', () => {
   it('returns null for empty buckets', () => {
     const hero = pickHero({}, 50)
     expect(hero).toBeNull()
+  })
+
+  /*
+   * La tarjeta (`storycard-`) trae el titular impreso y el hero escribe el suyo
+   * encima. Todas las noticias de una publicacion llevan la misma hora exacta,
+   * asi que entre ellas se puede elegir una foto sin cambiar de dia.
+   */
+  describe('la imagen de la destacada', () => {
+    const R2 = 'https://pub-abc.r2.dev/social'
+    const HOY = '2026-12-22T11:00:00.672Z'
+    const AYER = '2026-12-21T11:00:00.120Z'
+    const nota = (imageUrl: string | null, datePublished = HOY) =>
+      makeStory({ emotionTag: 'scary', imageUrl, datePublished })
+    const tarjeta = (cuando?: string) => nota(`${R2}/${PREFIJO_COMPUESTA}x.jpg`, cuando)
+    const foto = (cuando?: string) => nota(`${R2}/${PREFIJO_MEDIO}x.jpg`, cuando)
+    const elegida = (...negative: PublicStory[]) =>
+      pickHero({ tema: { uplifting: [], calm: [], negative } }, 0)
+
+    it('entre las de una misma publicacion, prefiere una foto a una tarjeta con el titular impreso', () => {
+      const limpia = foto()
+      expect(elegida(tarjeta(), tarjeta(), limpia, tarjeta())).toBe(limpia)
+    })
+
+    it('la foto puede estar en otro tema', () => {
+      const limpia = foto()
+      const hero = pickHero(
+        {
+          territorio: { uplifting: [], calm: [], negative: [tarjeta()] },
+          clima: { uplifting: [], calm: [], negative: [limpia] },
+        },
+        0,
+      )
+      expect(hero).toBe(limpia)
+    })
+
+    it('con varias fotos gana la primera, en el orden de la portada', () => {
+      const primera = foto()
+      expect(elegida(tarjeta(), primera, foto())).toBe(primera)
+    })
+
+    it('si todas las de esa publicacion son tarjetas, queda la primera', () => {
+      const primera = tarjeta()
+      expect(elegida(primera, tarjeta(), foto(AYER))).toBe(primera)
+    })
+
+    it('no cambia de dia para evitar la tarjeta: la mas nueva, sola, se queda', () => {
+      const sola = tarjeta()
+      expect(elegida(foto(AYER), sola)).toBe(sola)
+    })
+
+    it('una imagen que sirve el propio medio, o hecha con IA, tampoco trae el titular', () => {
+      const delMedio = nota('https://medio.example/foto.jpg')
+      const conIA = nota(`${R2}/0a58582b-1766400000000.png`)
+      expect(elegida(tarjeta(), delMedio)).toBe(delMedio)
+      expect(elegida(tarjeta(), conIA)).toBe(conIA)
+    })
+
+    it('si la mas nueva viene sin imagen, abre la siguiente que si trae', () => {
+      const conFoto = foto(AYER)
+      expect(elegida(nota(null), conFoto)).toBe(conFoto)
+    })
+
+    it('si ninguna trae imagen, abre la mas nueva', () => {
+      const nueva = nota(null)
+      expect(elegida(nota(null, AYER), nueva)).toBe(nueva)
+    })
   })
 })
 

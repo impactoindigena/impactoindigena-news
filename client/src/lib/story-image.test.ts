@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { origenDeImagen, claveDeRotulo, PREFIJO_MEDIO, PREFIJO_COMPUESTA, srcSetDeImagen, varianteWeb, ANCHOS_VARIANTE_WEB, type OrigenImagen } from './story-image'
+import { origenDeImagen, claveDeRotulo, PREFIJO_MEDIO, PREFIJO_COMPUESTA, recorteDeTarjeta, srcSetDeImagen, varianteWeb, ANCHOS_VARIANTE_WEB, type OrigenImagen } from './story-image'
 
 /**
  * El rotulo de la imagen es una afirmacion sobre quien la hizo, y equivocarla
@@ -115,6 +115,19 @@ describe('el contrato con el servidor, que es quien bautiza los objetos', () => 
     const imageGen = readFileSync(path.join(servidor, 'imageGen.ts'), 'utf8')
     expect(imageGen).not.toContain(PREFIJO_MEDIO)
     expect(imageGen).not.toContain(PREFIJO_COMPUESTA)
+  })
+})
+
+describe('recorteDeTarjeta — en el sitio la tarjeta va sin el titular que trae impreso', () => {
+  // Que en esa parte no haya nada impreso lo prueba server/src/lib/storyCard.test.ts.
+  it('la tarjeta mide mas que su caja y se alinea arriba', () => {
+    expect(recorteDeTarjeta(`${BUCKET}/storycard-78790b57.jpg`)).toEqual({ height: '150%', objectPosition: 'center top' })
+  })
+
+  it('cualquier otra imagen se ve entera', () => {
+    for (const url of [`${BUCKET}/oghero-1.jpg`, `${BUCKET}/0a58582b-1766400000000.png`, 'https://medio.example/storycard-1.jpg', null, undefined]) {
+      expect(recorteDeTarjeta(url), String(url)).toBeUndefined()
+    }
   })
 })
 

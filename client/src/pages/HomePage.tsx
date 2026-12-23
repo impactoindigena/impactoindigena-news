@@ -12,7 +12,7 @@ import { getCategoryColor } from '../lib/category-colors'
 import { bajadaDelHero } from '../lib/story-summary'
 import { formatDate } from '../lib/format'
 import { getHeadline } from '../lib/title-label'
-import { srcSetDeImagen } from '../lib/story-image'
+import { recorteDeTarjeta, srcSetDeImagen } from '../lib/story-image'
 import { estaPrerenderizando } from '../lib/prerender'
 import { SEO, CommonOgTags } from '../lib/seo'
 import { buildWebSiteSchema, buildOrganizationSchema } from '../lib/structured-data'
@@ -98,6 +98,9 @@ function HeroSection({ story }: { story: PublicStory }) {
             width={1200}
             height={630}
             className="w-full h-full object-cover opacity-90"
+            // `pickHero` evita las tarjetas, salvo que no haya otra: ahi va sin
+            // el titular que trae impreso, porque el de aca se escribe encima.
+            style={recorteDeTarjeta(heroImage)}
             fetchPriority="high"
             onError={(e) => {
               // En el prerender NO se hornea el respaldo: el 6-oct-2026 el HTML

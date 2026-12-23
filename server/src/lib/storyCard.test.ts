@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 const mockDownload = vi.hoisted(() => vi.fn())
 const mockUpload = vi.hoisted(() => vi.fn())
@@ -124,6 +126,39 @@ describe('composeBrandedStoryCard', () => {
     const img = await loadImage(pngBuffer(450, 300))
     const long = 'Palabra '.repeat(60)
     expect(() => composeBrandedStoryCard(img, long)).not.toThrow()
+  })
+
+  /**
+   * En el sitio el titular ya va escrito, asi que la tarjeta se muestra
+   * recortada (`recorteDeTarjeta`, client/src/lib/story-image.ts). Si el texto
+   * subiera hasta esa parte, bajo el titular volveria a leerse un pedazo de otro.
+   */
+  it.each([
+    ['de una línea', 'Título'],
+    ['de tres líneas, con tildes en mayúscula', 'ÁÉÍÓÚÑ '.repeat(40)],
+  ])('no imprime nada en la parte que muestra el sitio: titular %s', async (_caso, titulo) => {
+    const cliente = readFileSync(path.resolve(__dirname, '../../../client/src/lib/story-image.ts'), 'utf8')
+    const alto = Number(cliente.match(/ALTO_DE_LA_TARJETA = (\d+)/)?.[1])
+    expect(alto).toBeGreaterThan(100)
+
+    const tarjeta = await loadImage(composeBrandedStoryCard(await loadImage(pngBuffer(600, 315)), titulo))
+    const { width: w, height: h } = tarjeta
+    const ctx = createCanvas(w, h).getContext('2d')
+    ctx.drawImage(tarjeta, 0, 0)
+    const { data } = ctx.getImageData(0, 0, w, h)
+    // Sobre un gris parejo cada fila es de un solo color, salvo donde hay letras.
+    const hayLetras = (y: number) => {
+      let min = 255
+      let max = 0
+      for (let i = y * w * 4; i < (y + 1) * w * 4; i += 4) {
+        if (data[i] < min) min = data[i]
+        if (data[i] > max) max = data[i]
+      }
+      return max - min > 40
+    }
+    const primera = Array.from({ length: h }, (_v, y) => y).find(hayLetras)
+    expect(primera).toBeDefined()
+    expect(primera! / h).toBeGreaterThan(100 / alto)
   })
 })
 

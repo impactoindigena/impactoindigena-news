@@ -93,6 +93,37 @@ export function claveDeRotulo(origen: OrigenImagen | null): string | null {
 }
 
 // ---------------------------------------------------------------------------
+// La tarjeta, sin el titular que trae impreso
+// ---------------------------------------------------------------------------
+
+/**
+ * Alto de la tarjeta dentro de su caja, en porcentaje: con 150 se ven los dos
+ * tercios de arriba.
+ *
+ * LO QUE CORRIGE (22-dic-2026): `composeBrandedStoryCard` imprime la marca y el
+ * titular en el tercio inferior, porque esa imagen nacio para la vista previa al
+ * compartir. En el sitio el titular ya va escrito: salia dos veces, y donde se
+ * escribe sobre la foto -el hero y la tarjeta `featured`-, uno encima del otro.
+ *
+ * `server/src/lib/storyCard.test.ts` lee este numero, compone tarjetas y falla
+ * si en esa parte hay algo impreso.
+ */
+export const ALTO_DE_LA_TARJETA = 150
+
+/**
+ * El estilo que deja fuera de la vista la franja impresa; `undefined` si la
+ * imagen no es una tarjeta. Pide una caja con alto propio y `overflow-hidden`, y
+ * `object-cover` en la imagen. Alineada arriba, sirve para cualquier proporcion:
+ * en una caja muy ancha se ve menos de la tarjeta, nunca mas.
+ */
+export function recorteDeTarjeta(
+  imageUrl: string | null | undefined,
+): { height: string; objectPosition: string } | undefined {
+  if (origenDeImagen(imageUrl) !== 'compuesta') return undefined
+  return { height: `${ALTO_DE_LA_TARJETA}%`, objectPosition: 'center top' }
+}
+
+// ---------------------------------------------------------------------------
 // Variantes web
 // ---------------------------------------------------------------------------
 

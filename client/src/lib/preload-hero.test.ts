@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pickHero, type StoryBuckets } from './mix-stories'
-import { srcSetDeImagen } from './story-image'
+import { PREFIJO_COMPUESTA, PREFIJO_MEDIO, srcSetDeImagen } from './story-image'
 import type { PublicStory } from '@shared/types'
 
 /**
@@ -68,11 +68,42 @@ const DATOS: Record<string, StoryBuckets> = {
   ),
 }
 
+/*
+ * Las noticias de una misma publicacion llevan la misma hora exacta. Entre ellas
+ * `pickHero` evita la tarjeta, que trae el titular impreso. Los prefijos salen de
+ * `story-image.ts`: si el servidor renombra la tarjeta, esto se cae tambien aca.
+ */
+const HOY = '2026-12-22T11:00:00.672Z'
+const AYER = '2026-12-21T11:00:00.120Z'
+const tarjeta = (id: string, cuando = HOY) =>
+  historia(id, cuando, `https://pub-abc.r2.dev/social/${PREFIJO_COMPUESTA}${id}.jpg`)
+const foto = (id: string, cuando = HOY) =>
+  historia(id, cuando, `https://pub-abc.r2.dev/social/${PREFIJO_MEDIO}${id}.jpg`)
+
+const EMPATES: Record<string, Record<string, StoryBuckets>> = {
+  'tarjetas y fotos de la misma hora': {
+    territorio: buckets([tarjeta('u1')], [tarjeta('c1')], [tarjeta('n1')]),
+    clima: buckets([foto('u2')], [tarjeta('c2'), foto('c3')], [foto('n2'), foto('n3')]),
+  },
+  'solo tarjetas en la ultima publicacion': {
+    territorio: buckets([foto('u1', AYER)], [foto('c1', AYER)], [foto('n1', AYER)]),
+    clima: buckets([tarjeta('u2'), tarjeta('u3')], [tarjeta('c2')], [tarjeta('n2'), tarjeta('n3')]),
+  },
+  'la mas nueva sin imagen y las demas empatadas': {
+    territorio: buckets([historia('u1', HOY, '')], [historia('c1', HOY, '')], [historia('n1', HOY, '')]),
+    clima: buckets(
+      [tarjeta('u2', AYER), foto('u3', AYER)],
+      [tarjeta('c2', AYER), foto('c3', AYER)],
+      [tarjeta('n2', AYER), foto('n3', AYER)],
+    ),
+  },
+}
+
 /** Donde el script y el bundle se pasan la peticion de los datos. */
 const ventana = window as unknown as { __snapshotPortada?: Promise<unknown> }
 
 /** Corre el script real y devuelve el href que precargo, o null. */
-async function correrScript(positividadGuardada: string | null): Promise<string | null> {
+async function correrScript(positividadGuardada: string | null, datos = DATOS): Promise<string | null> {
   document.head.innerHTML = ''
   delete ventana.__snapshotPortada
   sembrarPreloadDelSnapshot()
@@ -81,7 +112,7 @@ async function correrScript(positividadGuardada: string | null): Promise<string 
 
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ json: async () => ({ storiesByIssue: DATOS }) })) as never,
+    vi.fn(async () => ({ json: async () => ({ storiesByIssue: datos }) })) as never,
   )
 
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -108,6 +139,14 @@ describe('el script que precarga el hero de la portada', () => {
       const esperado = pickHero(DATOS, dial)?.imageUrl ?? null
       expect(await correrScript(String(dial))).toBe(esperado)
     })
+  }
+
+  for (const [caso, datos] of Object.entries(EMPATES)) {
+    for (const dial of [0, 25, 50, 75, 100]) {
+      it(`${caso}: elige la misma que pickHero con el dial en ${dial}`, async () => {
+        expect(await correrScript(String(dial), datos)).toBe(pickHero(datos, dial)?.imageUrl)
+      })
+    }
   }
 
   it('sin nada guardado usa 50, que es el valor por defecto del contexto', async () => {

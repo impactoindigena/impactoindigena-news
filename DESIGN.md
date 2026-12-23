@@ -348,7 +348,7 @@ son anteriores a la paleta tierra y conservan colores más saturados.
 El hero principal es el primer elemento debajo del header. Es tratamiento de **portada de revista**, no un card.
 
 - **Altura:** 560–600px (no `auto`, no `min-height` pequeño)
-- **Imagen:** Full-bleed, `background-size: cover`. Sin borde, sin `border-radius`.
+- **Imagen:** Full-bleed, `background-size: cover`. Sin borde, sin `border-radius`. Una tarjeta compuesta (`storycard-`) trae impresos nuestra marca y el titular en su tercio inferior: en el hero y en las tarjetas de sección se muestra sin esa franja (`recorteDeTarjeta`, `client/src/lib/story-image.ts`).
 - **Overlay:** `linear-gradient(to top, rgba(13,95,60,0.88) 0%, rgba(13,95,60,0.42) 55%, rgba(13,95,60,0.06) 100%)` — gradiente del brand verde. Base densa (0.88) para legibilidad del titular alineado al fondo; cima casi limpia (0.06) para que la fotografía respire. (Ajustado 2026-06-14 tras audit: el gradiente previo 0.92→0.20 aplanaba la foto.)
 - **Watermark:** Patrón geométrico de inspiración indígena, `opacity: 0.04`, posición top-right, `pointer-events: none`
 - **Contenido (alineado al fondo del hero):**
@@ -359,9 +359,11 @@ El hero principal es el primer elemento debajo del header. Es tratamiento de **p
 - **Padding contenido:** `padding: 0 56px 56px`
 - **Títulos en Title Case** — NUNCA en minúsculas. Los títulos de stories en todo el sitio van en Title Case o Sentence case editorial.
 - **Sin paginación ni rotación.** El hero es **una sola historia**, elegida por
-  `pickHero` según el dial de tono. Este documento especificó dots de paginación
-  hasta el 21-09-2026 y **nunca existieron en el código**; se retira la
-  especificación en vez de construir un carrusel que nadie decidió.
+  `pickHero` según el dial de tono: la más reciente con imagen y, entre las de esa
+  misma publicación, una que no traiga el titular impreso. Este documento
+  especificó dots de paginación hasta el 21-09-2026 y **nunca existieron en el
+  código**; se retira la especificación en vez de construir un carrusel que nadie
+  decidió.
 
 ## Componentes clave
 
@@ -619,3 +621,4 @@ media.
 | 2026-10-06 | **Eyebrow de la sección misión al 75%** | Al 45% daba 2,9:1 sobre el verde; PageSpeed lo marcó. Mismo piso que la stats bar: ningún texto de 10-11px sobre `#0D5F3C` baja de `0.75`. |
 | 2026-10-06 | **Imágenes de historia con variantes web (800 / 1200 px)** | Las tarjetas pedían el original de R2 (la compuesta sale a 2400px, 300-500 KB) para pintarlo a 405px: 4,7 MB en una portada móvil. El `og:image` sigue siendo el original; el sitio usa `srcset`. Ver `.context/images.md`. |
 | 2026-11-25 | **Impacto Indígena News: estrella del grupo + Libre Caslon Display, «News» en verde** | Decisión del director: el medio vuelve a su nombre y entra al sistema de marca del grupo (el de .legal). Verde y no dorado porque el dorado da 2,66:1 sobre la cabecera blanca. Caslon solo en el logotipo, aprobado explícitamente como excepción a la tipografía de este documento. |
+| 2026-12-22 | **Las tarjetas compuestas van sin el titular impreso, y el hero prefiere una foto limpia** | La foto angosta de un medio se guarda compuesta, con nuestra marca y el titular impresos, para la vista previa al compartir. En el sitio el titular ya va escrito: salía dos veces, y en el hero uno encima del otro. Se muestran los dos tercios de arriba de la tarjeta, así que la foto queda más cerca. La ficha la muestra entera, con su rótulo. |
