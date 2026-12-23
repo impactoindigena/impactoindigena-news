@@ -22,7 +22,7 @@ Twitter was headless until August 2026: it had a service, a table and a slot in 
 `generateDraft()` (`server/src/services/twitter.ts`) does **not** call an LLM. It reuses text that already exists, in this order:
 
 1. The Bluesky post text for the same story, if there is one (most recent first)
-2. `story.marketingBlurb`
+2. `story.marketingBlurb`, without «Google News informa que…» (`sinBuscadorComoMedio()`)
 3. `story.summary`
 4. `story.title`
 

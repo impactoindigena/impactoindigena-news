@@ -76,6 +76,28 @@ describe('GET /api/communities/:slug/stories con la vitrina de marca', () => {
   })
 })
 
+describe('la vitrina de marca no nombra al buscador (B69, 23-dic-2026)', () => {
+  const busqueda = { id: 'f3', title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News', issue: { name: 'T', slug: 't' } }
+
+  it('la mezcla entrega el texto para compartir limpio', async () => {
+    mockPrisma.story.findMany.mockResolvedValue([
+      { ...publicada('p13', 13), feed: busqueda, marketingBlurb: 'Google News informa que Temuco abre un mercado mapuche.' },
+    ])
+    const res = await request(app).get('/api/communities/wallmapu-araucania/stories?pageSize=10')
+    expect(res.body.data[0]).toMatchObject({ id: 'p13', marketingBlurb: 'Temuco abre un mercado mapuche.' })
+  })
+
+  it('la ficha de marca nombra al medio', async () => {
+    const nota = deMarca('m12', 12)
+    mockPrisma.storyBrandAssessment.findFirst.mockResolvedValue({
+      ...nota, story: { ...nota.story, sourceUrl: 'https://www.soychile.cl/temuco/nota', feed: busqueda },
+    })
+    const res = await request(app).get('/api/communities/wallmapu-araucania/notas/m12-abc')
+    expect(res.status).toBe(200)
+    expect(res.body.publisher).toBe('soychile.cl')
+  })
+})
+
 describe('GET /api/communities/:slug/notas/:brandSlug', () => {
   it('devuelve la ficha de marca, sin tema ni relevancia', async () => {
     mockPrisma.storyBrandAssessment.findFirst.mockResolvedValue(deMarca('m12', 12))

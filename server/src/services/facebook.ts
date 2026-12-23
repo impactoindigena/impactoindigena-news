@@ -15,6 +15,7 @@ import { conAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 import { config } from '../config.js'
 import { limpiarPost } from '../lib/personasSensibles.js'
+import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
 
 const log = createLogger('facebook-service')
 
@@ -62,7 +63,7 @@ export async function generateDraft(storyId: string) {
     summary: story.summary,
     relevanceSummary: story.relevanceSummary,
     relevanceReasons: story.relevanceReasons,
-    marketingBlurb: story.marketingBlurb,
+    marketingBlurb: sinBuscadorComoMedio(story.marketingBlurb),
     issueName: story.issue?.name ?? null,
     sourceCountry: story.feed?.url ?? null,
   })

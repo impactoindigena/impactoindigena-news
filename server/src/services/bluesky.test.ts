@@ -546,3 +546,37 @@ describe('aviso de independencia (regla 2)', () => {
     expect(mockPrisma.blueskyPost.update.mock.calls[0][0].data).toMatchObject({ status: 'failed' })
   })
 })
+
+describe('una nota que llegó por Google News nombra a su medio (B69, 23-dic-2026)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockAviso.lineaDeAvisoParaPublicar.mockResolvedValue(null)
+  })
+
+  const nota = {
+    id: 'story-1', slug: 'nota', title: 'Título', titleLabel: null, sourceTitle: 'Original', summary: 'Resumen.',
+    relevanceSummary: 'Importa.', emotionTag: 'calm', sourceUrl: 'https://www.excelsior.com.mx/nacional/nota',
+    marketingBlurb: 'Google News informa que el gobierno restituye tierras.',
+    feed: { title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News' }, issue: { name: 'Territorio' },
+  }
+
+  it('en la línea «found on» del borrador', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue(nota)
+    mockPrisma.blueskyPost.findFirst.mockResolvedValue(null)
+    mockLlm.invoke.mockResolvedValue({ postText: 'Gancho.' })
+    mockPrisma.blueskyPost.create.mockImplementation(async ({ data }: any) => ({ id: 'p', ...data }))
+    await generateDraft('story-1')
+    expect(mockPrisma.blueskyPost.create.mock.calls[0][0].data.postText).toBe('Gancho.\nTerritorio | Calm | found on excelsior.com.mx')
+  })
+
+  it('al publicar: el enlace del medio y la descripción de la tarjeta', async () => {
+    mockPrisma.blueskyPost.findUnique.mockResolvedValue({ id: 'p', status: 'draft', postText: 'Gancho.', story: nota })
+    mockBlueskyClient.createPost.mockResolvedValue({ uri: 'at://x', cid: 'c' })
+    mockPrisma.blueskyPost.update.mockImplementation(async ({ data }: any) => ({ id: 'p', ...data }))
+    await publishPost('p')
+    const [, tarjeta, medio, direccion] = mockBlueskyClient.createPost.mock.calls[0]
+    expect(tarjeta.description).toBe('El gobierno restituye tierras.')
+    expect(medio).toBe('excelsior.com.mx')
+    expect(direccion).toBe(nota.sourceUrl)
+  })
+})

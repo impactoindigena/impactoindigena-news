@@ -41,6 +41,7 @@ vi.mock('../lib/retry.js', () => ({
 }))
 
 const { generateHtmlContent, generateContent, generateCarouselForNewsletter, assignStories } = await import('./newsletter.js')
+const { getLLMByTier } = await import('./llm.js')
 
 describe('generateHtmlContent', () => {
   beforeEach(() => {
@@ -326,6 +327,23 @@ describe('el aviso de independencia en el boletín', () => {
     expect(content.split(AVISO)).toHaveLength(2)
     const beta = content.slice(content.indexOf('## Beta'))
     expect(beta).not.toContain('Aviso de independencia')
+  })
+
+  it('sin resumen de relevancia usa el texto para compartir, sin nombrar al buscador (B69)', async () => {
+    mockPrisma.newsletter.findUnique.mockResolvedValue(newsletter)
+    mockPrisma.story.findMany.mockResolvedValue([
+      { ...nota('b', 'Beta'), relevanceSummary: null, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' },
+    ])
+
+    const { content } = await generateContent('nl-1')
+
+    expect(content).toContain('\n\nEl gobierno restituye tierras.')
+    expect(content).not.toContain('Google News')
+    // Y lo mismo recibe el modelo que escribe la introducción.
+    const modelo = vi.mocked(getLLMByTier).mock.results.at(-1)!.value as any
+    const pedido = String(modelo.withStructuredOutput.mock.results[0].value.invoke.mock.calls[0][0][0].content)
+    expect(pedido).toContain('El gobierno restituye tierras.')
+    expect(pedido).not.toContain('Google News')
   })
 
   it('si el aviso no se puede calcular, la edición no se genera', async () => {

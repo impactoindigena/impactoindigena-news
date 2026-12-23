@@ -189,7 +189,10 @@ rule Assess {
     ensures: story.summary = LLM.generate_summary(story)
     ensures: story.relevance = with_local_bonus(LLM.rate(story), story.feed.is_local, config.local_media_full_min)
     -- El origen local de la fuente nunca resta: el prompt lo prohíbe y el código suma el bono.
-    ensures: story.marketing_blurb = LLM.generate_blurb(story)
+    -- Never presents the search feed as the outlet: an opening "Google News
+    -- informa que" is removed, and null is saved when the sentence would break.
+    -- Readers fall back to the summary. (lib/textoParaCompartir.ts)
+    ensures: story.marketing_blurb = without_search_feed_as_outlet(LLM.generate_blurb(story))
 
     -- The date the model reads from the body fills source_date_published
     -- only when it is plausible: after 1970 and not after today. A future

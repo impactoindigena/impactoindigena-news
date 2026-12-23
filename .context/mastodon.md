@@ -28,7 +28,7 @@ The client (`server/src/lib/mastodon.ts`) creates a REST API client using the `m
 Each Mastodon post consists of:
 
 1. **Editorial text** — LLM-generated hook (similar to Bluesky but with different constraints)
-2. **Metadata line** — `Issue | Emotion | found on Publisher`
+2. **Metadata line** — `Issue | Emotion | found on Publisher`; Publisher is the outlet (`nombreDelMedio()`), never «Google News»
 3. **Source URL** — Original article URL (appears first so Mastodon generates a link preview card from the original article's og: tags, giving readers context)
 4. **Story URL** — Link to the Impacto Indígena story page (secondary link, no card preview)
 

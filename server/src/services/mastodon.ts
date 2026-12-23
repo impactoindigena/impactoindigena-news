@@ -10,6 +10,7 @@ import { mastodonPostTextSchema } from '../schemas/mastodon.js'
 import { TTLCache, cached } from '../lib/cache.js'
 import type { AccountStatusesResult } from '../lib/mastodon.js'
 import { limpiarPost } from '../lib/personasSensibles.js'
+import { nombreDelMedio } from '../lib/publisher.js'
 import { conAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 
@@ -110,7 +111,7 @@ export async function generateDraft(storyId: string) {
   })
   if (existingPost) throw new Error('Story already has a Mastodon post')
 
-  const publisherName = story.feed.displayTitle || story.feed.title
+  const publisherName = nombreDelMedio(story)
   const issueName = story.issue?.name ?? null
   const emotionTag = story.emotionTag
   const sourceUrl = story.sourceUrl

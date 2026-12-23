@@ -433,6 +433,30 @@ describe('assessStory', () => {
     )
   })
 
+  it('guarda el texto para compartir sin «Google News informa que» (B69, 23-dic-2026)', async () => {
+    const evaluacion = {
+      publicationDate: '2026-12-22 00:00:00', quote: 'Cita', quoteAttribution: 'Artículo original', summary: 'Resumen.',
+      factors: ['Factor.'], limitingFactors: ['Limitante.'], relevanceCalculation: ['Base: 5'], relevanceRating: 5,
+      relevanceSummary: 'Relevancia.', titleLabel: 'Tema', relevanceTitle: 'Título',
+    }
+    const casos: [string, string | null][] = [
+      ['Google News informa que el gobierno restituye tierras al Pueblo Yaqui.', 'El gobierno restituye tierras al Pueblo Yaqui.'],
+      ['Google News informa sobre la visita del papa a la Amazonía.', null],
+      ['Mongabay informa que la selva se recupera.', 'Mongabay informa que la selva se recupera.'],
+    ]
+    for (const [marketingBlurb, guardado] of casos) {
+      vi.clearAllMocks()
+      mockPrisma.story.findUnique.mockResolvedValue(storyWithRelations({ id: 'story-1' }))
+      mockPrisma.story.update.mockResolvedValue({})
+      mockGenerateEmbeddingForContent.mockResolvedValue({ embedding: [0.1], hash: 'h' })
+      mockGetMediumLLM.mockReturnValue({
+        withStructuredOutput: () => ({ invoke: vi.fn().mockResolvedValue({ ...evaluacion, marketingBlurb }) }),
+      })
+      await assessStory('story-1')
+      expect(mockPrisma.story.update.mock.calls[0][0].data.marketingBlurb, marketingBlurb).toBe(guardado)
+    }
+  })
+
   describe('bono de medio local (decision del director, 26-nov-2026)', () => {
     function respuesta(relevanceRating: number) {
       return {

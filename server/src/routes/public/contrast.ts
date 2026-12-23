@@ -12,6 +12,7 @@ import { Router } from 'express'
 import prisma from '../../lib/prisma.js'
 import { TTLCache, cached } from '../../lib/cache.js'
 import { createLogger } from '../../lib/logger.js'
+import { nombreDelMedio } from '../../lib/publisher.js'
 import { parseFeed } from '../../services/rssParser.js'
 
 const router = Router()
@@ -71,7 +72,7 @@ router.get('/', async (_req, res) => {
         id: s.id,
         title: s.title,
         slug: s.slug,
-        sourceTitle: s.feed.displayTitle ?? s.feed.title,
+        sourceTitle: nombreDelMedio(s),
         relevanceScore: s.relevance,
         datePublished: s.datePublished?.toISOString() ?? null,
         issueName: s.issue?.name ?? null,

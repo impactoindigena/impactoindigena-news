@@ -190,6 +190,17 @@ describe('la galería de LinkedIn', () => {
     expect(mockCarrusel.buildStoryCarouselForSocial).not.toHaveBeenCalled()
   })
 
+  it('lo que recibe el modelo no nombra al buscador (B69, 23-dic-2026)', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...noticia(), marketingBlurb: 'Google News informa que el gobierno restituye tierras.' })
+    mockPrisma.instagramPost.findUnique.mockResolvedValue({ slideUrls: NUEVAS })
+
+    await generateDraft('s1')
+
+    const pedido = String(mockLLM.invoke.mock.calls[0][0][0].content)
+    expect(pedido).toContain('Blurb: El gobierno restituye tierras.')
+    expect(pedido).not.toContain('Google News')
+  })
+
   it('no reutiliza el carrusel anterior de Instagram: arma uno desde el original', async () => {
     mockPrisma.instagramPost.findUnique.mockResolvedValue({ slideUrls: VIEJAS })
     mockCarrusel.buildStoryCarouselForSocial.mockResolvedValue({ imagenes: [Buffer.from('a')] })

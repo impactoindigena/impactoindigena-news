@@ -78,6 +78,17 @@ describe('la vitrina de marca (D5, entrega 2)', () => {
     expect(await itemsDeVitrina({ id: 'c1', slug: 's', name: 'N' }, 'https://v', { take: 5 })).toEqual([])
   })
 
+  it('el correo de la vertical nombra al medio, no a Google News (B69)', async () => {
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ criterion: 'territorial', mode: 'enforce', rescue_mode: 'off' }])
+    const feed = { id: 'f1', title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News', issue: { name: 'X', slug: 'x' } }
+    const story = { id: 's1', sourceUrl: 'https://www.soychile.cl/temuco/nota', sourceTitle: 'Titular crudo', imageUrl: null, narrativeFrame: null, feedId: 'f1', feed }
+    mockPrisma.storyBrandAssessment.findMany.mockResolvedValueOnce([
+      { brandTitle: 'Título', brandSummary: 'R.', brandSlug: 'titulo-abc', brandDate: new Date(), brandScore: 6, axis: null, place: null, sourceSignal: 'term', story },
+    ])
+    const [item] = await itemsDeVitrina({ id: 'c1', slug: 's', name: 'N' }, 'https://v', { take: 5 })
+    expect(item.sourceTitle).toBe('soychile.cl')
+  })
+
   it('apagada no consulta las notas', async () => {
     mockPrisma.$queryRaw.mockResolvedValueOnce([{ criterion: 'territorial', mode: 'shadow', rescue_mode: 'off' }])
     expect(await notasDeVitrina('c1', { take: 10 })).toEqual([])

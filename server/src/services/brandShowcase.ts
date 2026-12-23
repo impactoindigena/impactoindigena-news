@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
+import { nombreDelMedio } from '../lib/publisher.js'
 import { VISIBLE_WHEN_ENFORCED } from '../lib/communityVisibility.js'
 import { origenesQuePublican } from '../lib/brandOrigins.js'
 import { equilibrarDestacadas, reglasDestacadas, type ReglasDestacadas } from '../lib/brandBalance.js'
@@ -237,7 +238,7 @@ export async function itemsDeVitrina(
       title: n.brandTitle as string,
       url: `${siteUrl}${enlaceDeVitrina(community.slug, n.brandSlug as string)}`,
       summary: n.brandSummary,
-      sourceTitle: n.story.feed.displayTitle || n.story.feed.title,
+      sourceTitle: nombreDelMedio(n.story),
       fecha: n.brandDate,
       categoria: community.name,
     }))

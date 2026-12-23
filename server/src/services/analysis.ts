@@ -24,6 +24,7 @@ import { fixCapitalizationOrNull, fixTitleCapitalizationOrNull } from '../lib/ti
 import { parseLlmPublicationDate, stripImpossibleHistoricalYearOrNull, yearsAfter } from '../lib/future-year.js'
 import { detectarClasificacionSospechosa } from '../lib/clasificacion-guardarrail.js'
 import { limpiarCampos } from '../lib/personasSensibles.js'
+import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
 import { preRatingWithLocalBonus, relevanceWithLocalBonus, localBonusCalculationLine } from '../lib/local-media-bonus.js'
 
 const log = createLogger('analysis')
@@ -443,7 +444,7 @@ export async function assessStory(storyId: string): Promise<void> {
     summary: sinAnioImposible('summary', parsed.summary),
     quote: truncateQuote(parsed.quote),
     quoteAttribution: parsed.quoteAttribution || null,
-    marketingBlurb: sinAnioImposible('marketingBlurb', parsed.marketingBlurb),
+    marketingBlurb: sinBuscadorComoMedio(sinAnioImposible('marketingBlurb', parsed.marketingBlurb)),
     relevanceSummary: sinAnioImposible('relevanceSummary', parsed.relevanceSummary),
     relevanceReasons: parsed.factors.join('\n'),
     antifactors: parsed.limitingFactors.join('\n'),

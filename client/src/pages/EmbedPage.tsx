@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { publicApi } from '../lib/api'
 import { SITE_URL } from '../config'
 import { formatRelativeTime } from '../lib/constants'
+import { nombreDelMedio } from '@shared/utils/publisher'
 
 export default function EmbedPage() {
   const [params] = useSearchParams()
@@ -90,7 +91,7 @@ export default function EmbedPage() {
                   </p>
                 )}
                 <span className={`text-[12px] ${isDark ? 'text-neutral-400' : 'text-neutral-500'}`}>
-                  {story.feed?.displayTitle || story.feed?.title}
+                  {nombreDelMedio(story)}
                   {story.datePublished && ` \u00b7 ${formatRelativeTime(story.datePublished, undefined, 'en')}`}
                 </span>
               </Link>

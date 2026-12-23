@@ -157,7 +157,7 @@ Stories carry both crawled data and AI-generated analysis:
 - `summary` — 40-70 word summary
 - `quote` — key quote with attribution
 - `quoteAttribution` — speaker name/title, organization name, or "Original article" for non-quotes
-- `marketingBlurb` — up to 230 chars, starts with publisher name
+- `marketingBlurb` — up to 230 chars, starts with publisher name. The model gets the feed title as publisher, so stories from the search feed came back as «Google News informa que…» (185 of 900 published stories, 2026-12-23). `sinBuscadorComoMedio()` (`server/src/lib/textoParaCompartir.ts`) removes that phrase when the assessment is saved, and again on every read (public API, social drafts, newsletter) because older rows still carry it. When the phrase cannot be removed without breaking the sentence the blurb is null and the reader falls back to `summary`
 - `relevanceReasons` — detailed factor bullet points (newline-separated)
 - `antifactors` — limiting factor bullet points (newline-separated)
 - `relevanceCalculation` — rating calculation steps (newline-separated)

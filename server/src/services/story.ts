@@ -15,6 +15,8 @@ import { getLLMByTier, rateLimitDelay } from './llm.js'
 import { buildRelatedStoriesPrompt } from '../prompts/related-stories.js'
 import { relatedStoriesResultSchema } from '../schemas/llm.js'
 import { canonicalIssueSlug } from '../lib/issue-slug.js'
+import { nombreDelMedio } from '../lib/publisher.js'
+import { conTextoParaCompartir } from '../lib/textoParaCompartir.js'
 import { registerCommunityReviews } from './communityReview.js'
 import { avisoParaNota } from './avisoClientes.js'
 
@@ -903,7 +905,7 @@ async function hybridSearch(options: {
   const ordered = pageIds.map((id) => storyMap.get(id)).filter((s): s is NonNullable<typeof s> => s != null)
 
   return {
-    data: ordered,
+    data: ordered.map(conTextoParaCompartir),
     total,
     page,
     pageSize,
@@ -955,14 +957,16 @@ export async function getPublishedStories(options: {
   }
 
   return paginate({
-    findMany: () =>
-      prisma.story.findMany({
+    findMany: async () => {
+      const noticias = await prisma.story.findMany({
         where,
         select: PUBLIC_STORY_SELECT,
         orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
-      }),
+      })
+      return noticias.map(conTextoParaCompartir)
+    },
     count: () => prisma.story.count({ where }),
     page,
     pageSize,
@@ -1012,7 +1016,7 @@ export async function getRelatedStories(slug: string, limit: number = config.rel
       select: PUBLIC_STORY_SELECT,
     })
     const storyMap = new Map(stories.map((s) => [s.id, s]))
-    return ids.map((id) => storyMap.get(id)).filter((s): s is NonNullable<typeof s> => s != null)
+    return ids.map((id) => storyMap.get(id)).filter((s): s is NonNullable<typeof s> => s != null).map(conTextoParaCompartir)
   }
 
   // 2. Find the source story and verify it has an embedding
@@ -1091,7 +1095,7 @@ export async function getRelatedStories(slug: string, limit: number = config.rel
     select: PUBLIC_STORY_SELECT,
   })
   const storyMap = new Map(stories.map((s) => [s.id, s]))
-  return returnIds.map((id) => storyMap.get(id)).filter((s): s is NonNullable<typeof s> => s != null)
+  return returnIds.map((id) => storyMap.get(id)).filter((s): s is NonNullable<typeof s> => s != null).map(conTextoParaCompartir)
 }
 
 interface StatusFilterOptions {
@@ -1200,7 +1204,7 @@ export async function getPublishedStoryBySlug(slug: string) {
     // El aviso de independencia (regla 2) se cruza con el cuerpo aunque la
     // ficha no lo muestre (C7): es parte de la nota. Genérico, sin nombre.
     const independenceNotice = await avisoParaNota(story.id, story)
-    return { ...story, body: cuerpoPublico(story.body), independenceNotice }
+    return { ...conTextoParaCompartir(story), body: cuerpoPublico(story.body), independenceNotice }
   } catch (err) {
     // La tabla story_bodies la aplica el director a mano; hasta entonces la
     // ficha sale como siempre, sin cuerpo, en vez de responder 500.
@@ -1209,7 +1213,7 @@ export async function getPublishedStoryBySlug(slug: string) {
     const story = await prisma.story.findFirst({ where: { slug, status: 'published' }, select: PUBLIC_STORY_SELECT })
     if (!story) return null
     const independenceNotice = await avisoParaNota(story.id, story)
-    return { ...story, body: null, independenceNotice }
+    return { ...conTextoParaCompartir(story), body: null, independenceNotice }
   }
 }
 
@@ -1264,7 +1268,7 @@ export async function getClusterMembers(slug: string): Promise<{
 
   return {
     sources: clusterStories.map(s => ({
-      feedTitle: s.feed.displayTitle || s.feed.title,
+      feedTitle: nombreDelMedio(s),
       sourceUrl: s.sourceUrl,
     })),
   }

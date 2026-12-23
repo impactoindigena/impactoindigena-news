@@ -62,7 +62,7 @@ Manual clusters work identically to automatic clusters: non-primary members are 
 
 Published stories that belong to a cluster show other cluster members as source attribution:
 
-- **API:** `GET /api/stories/:slug/cluster` returns `{ sources: [{ feedTitle, sourceUrl }] }`
+- **API:** `GET /api/stories/:slug/cluster` returns `{ sources: [{ feedTitle, sourceUrl }] }`. `feedTitle` is the outlet (`nombreDelMedio()`), never «Google News»
 - **Component:** `AlsoCoveredBy` renders below the story header metadata
 - Cached for 5 minutes (HTTP and TanStack Query)
 

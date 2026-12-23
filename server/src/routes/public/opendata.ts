@@ -24,6 +24,7 @@ import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import prisma from '../../lib/prisma.js'
 import { createLogger } from '../../lib/logger.js'
+import { nombreDelMedio } from '../../lib/publisher.js'
 import { config } from '../../config.js'
 import { buildIssueCondition } from '../../services/story.js'
 import { getReviewMode, publicCommunityWhere, temasVivos } from '../../lib/communityVisibility.js'
@@ -137,7 +138,7 @@ router.get('/stories', openDataLimiter, async (req, res) => {
       emotionTag: s.emotionTag,
       imageUrl: s.imageUrl ?? null,
       issue: s.issue ? { name: s.issue.name, slug: s.issue.slug } : null,
-      source: s.feed?.title ?? null,
+      source: nombreDelMedio(s) || null,
     }))
 
     log.info({ topic, community, since, page, limit, total }, 'opendata query')

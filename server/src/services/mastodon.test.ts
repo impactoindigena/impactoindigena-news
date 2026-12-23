@@ -194,6 +194,17 @@ describe('generateDraft', () => {
     expect(createCall.data.postText.length).toBeLessThanOrEqual(500)
   })
 
+  it('una nota que llegó por Google News nombra a su medio (B69, 23-dic-2026)', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({
+      ...mockStory, sourceUrl: 'https://www.excelsior.com.mx/nacional/nota', feed: { title: 'Google News — Búsqueda Indígena', displayTitle: 'Google News' },
+    })
+    mockPrisma.mastodonPost.findFirst.mockResolvedValue(null)
+    mockLlm.invoke.mockResolvedValue({ postText: 'Gancho.' })
+    mockPrisma.mastodonPost.create.mockImplementation(async ({ data }: any) => ({ id: 'p', ...data }))
+    await generateDraft('story-1')
+    expect(mockPrisma.mastodonPost.create.mock.calls[0][0].data.postText).toContain('found on excelsior.com.mx')
+  })
+
   it('throws if story already has a Mastodon post', async () => {
     mockPrisma.story.findUnique.mockResolvedValue(mockStory)
     mockPrisma.mastodonPost.findFirst.mockResolvedValue({ id: 'existing-post' })

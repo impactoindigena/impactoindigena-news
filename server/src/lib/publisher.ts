@@ -67,3 +67,30 @@ export function publisherFromUrl(
 
   return PUBLISHER_NAMES[hostname] ?? hostname
 }
+
+/** Google News es un buscador, no un medio. Su fuente tiene dos nombres en la base. */
+const BUSCADOR = /^google news\b/i
+
+/** Lo mínimo de una noticia para saber quién la publicó. */
+export interface NoticiaConFuente {
+  sourceUrl: string | null | undefined
+  feed?: { title: string; displayTitle?: string | null } | null
+}
+
+/**
+ * El medio que publicó la noticia, para cualquier lugar que lo nombre.
+ *
+ * La mayoría de las noticias llega por la búsqueda de Google News (199 de las
+ * últimas 300, medido el 23-dic-2026): ahí el medio sale de la dirección de la
+ * nota. En las demás manda el nombre de la fuente, que está mejor escrito que un
+ * dominio: «Indian Country Today» y no «ictnews.org».
+ *
+ * Nació el 22-dic-2026 en la destacada (B66). El 23-dic-2026 pasó a ser la regla
+ * de todos los lugares que mostraban el nombre de la fuente tal cual (B69).
+ * `client/public/widget.js` no puede importar nada y lleva su propia copia.
+ */
+export function nombreDelMedio(noticia: NoticiaConFuente): string {
+  const fuente = noticia.feed?.displayTitle || noticia.feed?.title || ''
+  const esBuscador = BUSCADOR.test(fuente) || BUSCADOR.test(noticia.feed?.title ?? '')
+  return esBuscador ? publisherFromUrl(noticia.sourceUrl, fuente) : fuente
+}

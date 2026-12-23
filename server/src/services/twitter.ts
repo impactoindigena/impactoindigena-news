@@ -2,6 +2,7 @@ import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
 import { config } from '../config.js'
 import { createTweet, getTweetMetrics, isTwitterConfigured } from '../lib/twitter.js'
+import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
 import { conAvisoDeIndependencia, sinAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 
@@ -43,7 +44,7 @@ export async function generateDraft(storyId: string) {
 
   // El texto de Bluesky puede traer su propio aviso: se saca y se vuelve a
   // poner abajo, para que el recorte de X nunca se lo coma.
-  const baseText = sinAvisoDeIndependencia(blueskyPost?.postText || story.marketingBlurb || story.summary || story.title || '')
+  const baseText = sinAvisoDeIndependencia(blueskyPost?.postText || sinBuscadorComoMedio(story.marketingBlurb) || story.summary || story.title || '')
   const storyUrl = `https://impactoindigena.news/stories/${story.slug}`
 
   // Regla 2: el aviso corto va en la última línea del texto, antes del enlace.

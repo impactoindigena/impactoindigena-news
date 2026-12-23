@@ -104,3 +104,19 @@ describe('X · aviso de independencia (regla 2)', () => {
     expect(textoDelTweet('Gancho.', URL_FICHA, null)).toBe(`Gancho.\n\n${URL_FICHA}`)
   })
 })
+
+describe('X · el texto de la noticia no nombra al buscador (B69, 23-dic-2026)', () => {
+  it('sin borrador de Bluesky usa el texto para compartir, sin «Google News informa que»', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' })
+    mockPrisma.blueskyPost.findFirst.mockResolvedValue(null)
+    await generateDraft('story-1')
+    expect(mockPrisma.twitterPost.create.mock.calls[0][0].data.postText).toBe(`El gobierno restituye tierras.\n\n${URL_FICHA}`)
+  })
+
+  it('si la frase no se puede quitar, va el resumen', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa sobre la visita del papa.' })
+    mockPrisma.blueskyPost.findFirst.mockResolvedValue(null)
+    await generateDraft('story-1')
+    expect(mockPrisma.twitterPost.create.mock.calls[0][0].data.postText).toBe(`Resumen.\n\n${URL_FICHA}`)
+  })
+})

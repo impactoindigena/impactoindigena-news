@@ -272,7 +272,10 @@ rule GenerateDraft {
     let meta = MetadataLine(
         issue_name: story.effective_issue?.name,
         emotion_tag: story.emotion_tag,
-        publisher_name: story.feed.title
+        -- The outlet that reported the story. Google News is a search feed, not
+        -- an outlet: its stories take the name from source_url. Direct feeds
+        -- keep their own name. (lib/publisher.ts, nombreDelMedio)
+        publisher_name: outlet_name(story)
     )
 
     -- Available chars for LLM blurb depends on platform

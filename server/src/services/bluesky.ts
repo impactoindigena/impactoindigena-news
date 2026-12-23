@@ -11,6 +11,8 @@ import { blueskyPostTextSchema, blueskyPickBestSchema } from '../schemas/bluesky
 import type { AuthorFeedResult } from '../lib/bluesky.js'
 import { TTLCache, cached } from '../lib/cache.js'
 import { limpiarPost } from '../lib/personasSensibles.js'
+import { nombreDelMedio } from '../lib/publisher.js'
+import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
 import { conAvisoDeIndependencia } from '../lib/avisoClientes.js'
 import { lineaDeAvisoParaPublicar } from './avisoClientes.js'
 
@@ -121,7 +123,7 @@ export async function generateDraft(storyId: string) {
   })
   if (existingPost) throw new Error('Story already has a Bluesky post')
 
-  const publisherName = story.feed.displayTitle || story.feed.title
+  const publisherName = nombreDelMedio(story)
   const issueName = story.issue?.name ?? null
   const emotionTag = story.emotionTag
   const titleLabel = story.titleLabel || ''
@@ -321,7 +323,7 @@ export async function publishPost(postId: string) {
 
   const story = post.story
   const storyUrl = `${config.siteUrl}/stories/${story.slug}`
-  const publisherName = story.feed.displayTitle || story.feed.title
+  const publisherName = nombreDelMedio(story)
   const publisherUrl = story.sourceUrl
 
   const cardTitle = buildTitleLine(story.titleLabel || '', story.title || story.sourceTitle)
@@ -329,7 +331,7 @@ export async function publishPost(postId: string) {
   const linkCard: LinkCardMeta = {
     uri: storyUrl,
     title: cardTitle,
-    description: story.marketingBlurb || story.summary || '',
+    description: sinBuscadorComoMedio(story.marketingBlurb) || story.summary || '',
   }
 
   /*

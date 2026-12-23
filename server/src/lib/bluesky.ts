@@ -106,14 +106,16 @@ export async function createPost(
       const existingFacet = rt.facets?.find(
         (f) => f.index.byteStart === byteStart && f.index.byteEnd === byteEnd,
       )
-      if (!existingFacet) {
+      const enlaceALaNota = { $type: 'app.bsky.richtext.facet#link', uri: publisherUrl }
+      if (existingFacet) {
+        // Un medio nombrado por su dominio («excelsior.com.mx»): detectFacets ya lo
+        // enlazó a la portada del diario, y tiene que llevar a la nota.
+        existingFacet.features = [enlaceALaNota]
+      } else {
         if (!rt.facets) {
           rt.facets = []
         }
-        rt.facets.push({
-          index: { byteStart, byteEnd },
-          features: [{ $type: 'app.bsky.richtext.facet#link', uri: publisherUrl }],
-        })
+        rt.facets.push({ index: { byteStart, byteEnd }, features: [enlaceALaNota] })
       }
     }
 

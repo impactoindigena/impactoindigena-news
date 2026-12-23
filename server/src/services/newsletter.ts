@@ -12,6 +12,7 @@ import { getLLMByTier, rateLimitDelay } from './llm.js'
 import { withRetry } from '../lib/retry.js'
 import { buildNewsletterSelectPrompt, buildNewsletterIntroPrompt } from '../prompts/index.js'
 import { newsletterSelectResultSchema, newsletterIntroSchema } from '../schemas/llm.js'
+import { sinBuscadorComoMedio } from '../lib/textoParaCompartir.js'
 import { publisherFromUrl } from '../lib/publisher.js'
 import { PREFIJO_AVISO_LARGO, fraseDelAviso } from '../lib/avisoClientes.js'
 import { avisoParaPublicar, lineaDeAvisoParaPublicar } from './avisoClientes.js'
@@ -254,7 +255,7 @@ export async function generateContent(newsletterId: string) {
   const storiesForIntro = stories.map(s => ({
     title: s.title || s.sourceTitle,
     issueName: resolveIssue(s).name,
-    blurb: s.marketingBlurb || s.summary || '',
+    blurb: sinBuscadorComoMedio(s.marketingBlurb) || s.summary || '',
     emotionTag: s.emotionTag || 'calm',
   }))
 
@@ -310,7 +311,7 @@ export async function generateContent(newsletterId: string) {
       content += `> "${story.quote}"\n`
       content += `> — ${story.quoteAttribution}\n\n`
     } else {
-      const summary = story.relevanceSummary || story.marketingBlurb || ''
+      const summary = story.relevanceSummary || sinBuscadorComoMedio(story.marketingBlurb) || ''
       if (summary) content += `${summary}\n\n`
     }
 

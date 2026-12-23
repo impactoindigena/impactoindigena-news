@@ -6,6 +6,8 @@ import { config } from '../../config.js'
 import { requireMember } from '../../middleware/auth.js'
 import { conPiso } from '../../lib/agregado.js'
 import { sendTransactional } from '../../services/brevo.js'
+import { nombreDelMedio } from '../../lib/publisher.js'
+import { conTextoParaCompartir } from '../../lib/textoParaCompartir.js'
 import { vitrinaEncendida, notasDeVitrina, contarVitrina, comoNotaPublica, mezclarPorFecha, fichaDeVitrina, itemsDeVitrina, mezclarItems, elegirDestacadas, CANDIDATAS_DESTACADAS, type ItemDeSuperficie } from '../../services/brandShowcase.js'
 import {
   buildCommunityCondition,
@@ -127,7 +129,7 @@ router.get('/:slug/notas/:brandSlug', async (req, res) => {
       sourceUrl: n.story.sourceUrl,
       sourceTitle: n.story.sourceTitle,
       imageUrl: n.story.imageUrl,
-      publisher: n.story.feed.displayTitle || n.story.feed.title,
+      publisher: nombreDelMedio(n.story),
       origen: n.sourceSignal === 'rescue' ? 'rescate' : 'territorial',
       community: { slug: req.params.slug, name: rows[0].name },
     })
@@ -177,7 +179,7 @@ router.get('/:slug/stories', async (req, res) => {
         ])
         const total = totalPublicadas + totalMarca
         const data = mezclarPorFecha(
-          publicadas,
+          publicadas.map(conTextoParaCompartir),
           deMarca.map((n) => comoNotaPublica(n, req.params.slug)),
           (x) => x.datePublished?.getTime() ?? 0,
           (x) => x.datePublished?.getTime() ?? 0,
@@ -203,7 +205,7 @@ router.get('/:slug/stories', async (req, res) => {
 
     res.set('Cache-Control', 'public, max-age=60')
     res.json({
-      data: stories,
+      data: stories.map(conTextoParaCompartir),
       total,
       page,
       pageSize,

@@ -82,6 +82,23 @@
     return div.innerHTML
   }
 
+  // El medio y no el buscador: Google News trae notas de muchos medios. Este
+  // archivo se carga en sitios de terceros y no puede importar nada, así que
+  // repite la regla de nombreDelMedio (shared/utils/publisher.ts) sin su lista de
+  // nombres propios: «elpais.com» en vez de «El País».
+  function medioDe(story) {
+    var feed = story.feed || {}
+    var fuente = feed.displayTitle || feed.title || ''
+    var buscador = /^google news\b/i
+    if (!buscador.test(fuente) && !buscador.test(feed.title || '')) return fuente
+    try {
+      var sitio = new URL(story.sourceUrl).hostname.toLowerCase().replace(/^www\./, '')
+      return sitio === 'news.google.com' || sitio === 'google.com' ? fuente : sitio
+    } catch (e) {
+      return fuente
+    }
+  }
+
   var params = new URLSearchParams()
   params.set('pageSize', String(config.count))
   params.set('page', '1')
@@ -112,7 +129,7 @@
       stories.forEach(function (story) {
         var storyTitle = story.title || story.sourceTitle
         var storyUrl = SITE_URL + '/stories/' + (story.slug || story.id)
-        var source = (story.feed && (story.feed.displayTitle || story.feed.title)) || ''
+        var source = medioDe(story)
         var date = story.datePublished || story.dateCrawled
         html += '<li class="ar-item">'
         html += '<a class="ar-link" href="' + escapeHtml(storyUrl) + '" target="_blank" rel="noopener noreferrer">'

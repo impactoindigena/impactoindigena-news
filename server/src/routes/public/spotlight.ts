@@ -14,6 +14,7 @@ import { Router } from 'express'
 import prisma from '../../lib/prisma.js'
 import { createLogger } from '../../lib/logger.js'
 import { TTLCache, cached } from '../../lib/cache.js'
+import { nombreDelMedio } from '../../lib/publisher.js'
 
 const router = Router()
 const log = createLogger('public:spotlight')
@@ -66,6 +67,7 @@ router.get('/', async (_req, res) => {
           slug:        true,
           title:       true,
           titleLabel:  true,
+          sourceUrl:   true,
           imageUrl:    true,
           datePublished: true,
           issue: { select: { name: true, slug: true } },
@@ -89,7 +91,7 @@ router.get('/', async (_req, res) => {
           imageUrl:      s.imageUrl ?? null,
           datePublished: s.datePublished,
           issue:         s.issue ?? null,
-          source:        s.feed?.displayTitle ?? s.feed?.title ?? null,
+          source:        nombreDelMedio(s) || null,
         })),
       }
     })

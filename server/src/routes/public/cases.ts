@@ -9,6 +9,7 @@ import { Router } from 'express'
 import prisma from '../../lib/prisma.js'
 import { TTLCache, cached } from '../../lib/cache.js'
 import { createLogger } from '../../lib/logger.js'
+import { nombreDelMedio } from '../../lib/publisher.js'
 
 const router = Router()
 const log = createLogger('public:cases')
@@ -121,6 +122,7 @@ router.get('/:slug', async (req, res) => {
         select: {
           slug: true,
           title: true,
+          sourceUrl: true,
           imageUrl: true,
           datePublished: true,
           issue: { select: { name: true, slug: true } },
@@ -144,7 +146,7 @@ router.get('/:slug', async (req, res) => {
           datePublished: s.datePublished?.toISOString() ?? null,
           issueName: s.issue?.name ?? null,
           issueSlug: s.issue?.slug ?? null,
-          source: s.feed?.displayTitle ?? s.feed?.title ?? null,
+          source: nombreDelMedio(s) || null,
         })),
       }
     })

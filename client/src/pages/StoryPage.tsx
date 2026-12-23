@@ -30,6 +30,10 @@ import NoIndex, { TituloDeEstado } from '../components/NoIndex'
 import { esNoEncontrado } from '../lib/noEncontrado'
 import { tituloConEtiqueta, recortarEnPalabra } from '@shared/utils/tituloMeta'
 
+// El largo que tiene `marketingBlurb`. El resumen lo reemplaza cuando falta, y
+// entero no cabe en un post de X.
+const LARGO_PARA_COMPARTIR = 230
+
 // ---------------------------------------------------------------------------
 // Guide links shown below related stories for specific issue areas
 // ---------------------------------------------------------------------------
@@ -191,7 +195,8 @@ export default function StoryPage() {
     titleLabel: (isEn && story.titleLabelEn) ? story.titleLabelEn : story.titleLabel,
     summary: (isEn && story.summaryEn) ? story.summaryEn : story.summary,
     quote: (isEn && story.quoteEn) ? story.quoteEn : story.quote,
-    marketingBlurb: (isEn && story.marketingBlurbEn) ? story.marketingBlurbEn : story.marketingBlurb,
+    // Sin texto en inglés manda el resumen en inglés, no el texto en español.
+    marketingBlurb: (isEn && (story.marketingBlurbEn || story.summaryEn)) ? story.marketingBlurbEn : story.marketingBlurb,
     relevanceSummary: (isEn && story.relevanceSummaryEn) ? story.relevanceSummaryEn : story.relevanceSummary,
   }
 
@@ -342,7 +347,7 @@ export default function StoryPage() {
                   <ShareButtons
                     url={`${SEO.siteUrl}/stories/${story.slug}`}
                     title={displayTitle}
-                    description={loc.marketingBlurb || loc.summary || displayTitle}
+                    description={loc.marketingBlurb || recortarEnPalabra(loc.summary ?? '', LARGO_PARA_COMPARTIR) || displayTitle}
                   />
                 </div>
               )}

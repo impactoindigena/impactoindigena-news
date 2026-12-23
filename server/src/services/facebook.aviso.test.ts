@@ -29,6 +29,7 @@ vi.mock('../prompts/facebook.js', () => ({ buildFacebookPostPrompt: vi.fn(() => 
 vi.mock('./avisoClientes.js', () => mockAviso)
 
 const { generateDraft, publishPost } = await import('./facebook.js')
+const { buildFacebookPostPrompt } = await import('../prompts/facebook.js')
 
 const AVISO = 'Aviso de independencia: esta nota menciona a una organización que fue cliente de impactoindigena.legal.'
 const story = { id: 'story-1', slug: 'la-nota', title: 'T', titleLabel: null, summary: 'S', feed: null, issue: null }
@@ -81,5 +82,13 @@ describe('Facebook · aviso de independencia (regla 2)', () => {
     await expect(publishPost('p')).rejects.toThrow('db down')
     expect(mockFacebook.createPagePost).not.toHaveBeenCalled()
     expect(mockPrisma.facebookPost.update.mock.calls[0][0].data).toMatchObject({ status: 'failed' })
+  })
+})
+
+describe('Facebook · lo que recibe el modelo no nombra al buscador (B69, 23-dic-2026)', () => {
+  it('el texto para compartir llega sin «Google News informa que»', async () => {
+    mockPrisma.story.findUnique.mockResolvedValue({ ...story, marketingBlurb: 'Google News informa que el gobierno restituye tierras.' })
+    await generateDraft('story-1')
+    expect(buildFacebookPostPrompt).toHaveBeenCalledWith(expect.objectContaining({ marketingBlurb: 'El gobierno restituye tierras.' }))
   })
 })
