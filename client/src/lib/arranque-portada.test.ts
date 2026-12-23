@@ -3,6 +3,7 @@ import {
   datosDePortadaAntesDeMontar,
   esperarAntesDeMontar,
   CLAVE_DATOS_PORTADA,
+  MARGEN_AVISO_MS,
   SELECTOR_FOTO_PRINCIPAL,
   TOPE_FOTO_MS,
 } from './arranque-portada'
@@ -128,7 +129,7 @@ describe('esperarAntesDeMontar: la foto principal se pinta antes de que React re
   }
 
   beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('con la foto ya bajada espera los dos cuadros en que se pinta, y monta con los datos', async () => {
     const s = arrancar(portadaConFoto('bajada').root)
@@ -242,6 +243,114 @@ describe('esperarAntesDeMontar: la foto principal se pinta antes de que React re
     })
     vi.unstubAllGlobals()
     expect(falso).not.toHaveBeenCalled()
+  })
+
+  // En uno de seis informes del 22-dic-2026 React borró la foto ya visible antes de
+  // que el navegador la anotara, y Lighthouse contó la segunda: 86 en vez de 97.
+  describe('en un navegador que avisa cuando registra la foto', () => {
+    function conAviso(tipos = ['largest-contentful-paint']) {
+      const vigias: { avisar: (l: unknown) => void; activo: boolean; opciones?: unknown }[] = []
+      vi.stubGlobal('PerformanceObserver', class {
+        static supportedEntryTypes = tipos
+        yo
+        constructor(avisar: (l: unknown) => void) { this.yo = { avisar, activo: true } as (typeof vigias)[number]; vigias.push(this.yo) }
+        observe(opciones: unknown) { this.yo.opciones = opciones }
+        disconnect() { this.yo.activo = false }
+      })
+      return {
+        vigias,
+        llega: async (element: Element | null) => {
+          for (const v of vigias) if (v.activo) v.avisar({ getEntries: () => [{ element }] })
+          await vi.advanceTimersByTimeAsync(0)
+        },
+      }
+    }
+
+    it('espera ese aviso aunque la foto ya haya tenido sus dos cuadros', async () => {
+      const aviso = conAviso()
+      const foto = portadaConFoto('bajada')
+      const s = arrancar(foto.root)
+      await vi.advanceTimersByTimeAsync(0)
+      await s.cuadro(); await s.cuadro()
+      await vi.advanceTimersByTimeAsync(MARGEN_AVISO_MS - 1)
+      expect(s.monto).toBe(false)
+      await aviso.llega(foto.img)
+      expect(s.monto).toBe(true)
+      expect(s.queryClient.setQueryData).toHaveBeenCalledWith(CLAVE_DATOS_PORTADA, SNAPSHOT)
+    })
+
+    it('si llega antes que los cuadros, monta sin esperarlos', async () => {
+      const aviso = conAviso()
+      const foto = portadaConFoto('bajada')
+      const s = arrancar(foto.root)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(s.monto).toBe(false)
+      await aviso.llega(foto.img)
+      expect(s.monto).toBe(true)
+    })
+
+    it('el aviso del titular, que se pinta primero, no cuenta', async () => {
+      const aviso = conAviso()
+      const foto = portadaConFoto('bajada')
+      const s = arrancar(foto.root)
+      await vi.advanceTimersByTimeAsync(0)
+      await aviso.llega(foto.root.querySelector('h1'))
+      await aviso.llega(null)
+      expect(s.monto).toBe(false)
+      await aviso.llega(foto.img)
+      expect(s.monto).toBe(true)
+    })
+
+    it('si no llega, porque la persona ya tocó la pantalla, espera solo el margen', async () => {
+      conAviso()
+      const s = arrancar(portadaConFoto('bajada').root)
+      await vi.advanceTimersByTimeAsync(0)
+      await s.cuadro(); await s.cuadro()
+      await vi.advanceTimersByTimeAsync(MARGEN_AVISO_MS - 1)
+      expect(s.monto).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(s.monto).toBe(true)
+    })
+
+    it('el margen no estira el tope de la foto', async () => {
+      conAviso()
+      const s = arrancar(portadaConFoto('bajando').root)
+      await vi.advanceTimersByTimeAsync(TOPE_FOTO_MS)
+      expect(s.monto).toBe(true)
+    })
+
+    it('pide también los avisos anteriores a que este código corriera', async () => {
+      const aviso = conAviso()
+      arrancar(portadaConFoto('bajada').root)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(aviso.vigias.map((v) => v.opciones)).toEqual([{ type: 'largest-contentful-paint', buffered: true }])
+    })
+
+    it('con la foto rota no espera, y en todos los casos deja de vigilar', async () => {
+      const aviso = conAviso()
+      const rota = arrancar(portadaConFoto('rota').root)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rota.monto).toBe(true)
+
+      const avisada = portadaConFoto('bajada')
+      arrancar(avisada.root)
+      await aviso.llega(avisada.img)
+      const sinAviso = arrancar(portadaConFoto('bajada').root)
+      await vi.advanceTimersByTimeAsync(0)
+      await sinAviso.cuadro(); await sinAviso.cuadro()
+      await vi.advanceTimersByTimeAsync(MARGEN_AVISO_MS)
+      expect(aviso.vigias.map((v) => v.activo)).toEqual([false, false, false])
+    })
+
+    it('si el navegador no da ese aviso, bastan los dos cuadros', async () => {
+      conAviso(['paint', 'longtask'])
+      const s = arrancar(portadaConFoto('bajada').root)
+      await vi.advanceTimersByTimeAsync(0)
+      await s.cuadro()
+      expect(s.monto).toBe(false)
+      await s.cuadro()
+      expect(s.monto).toBe(true)
+    })
   })
 
   it('la foto se busca por su prioridad alta', () => {

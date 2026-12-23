@@ -47,6 +47,13 @@ export const SELECTOR_FOTO_PRINCIPAL = 'img[fetchpriority="high"]'
 export const TOPE_FOTO_MS = 300
 
 /**
+ * Lo que se le da al navegador, pasados los dos cuadros, para avisar que registró
+ * la foto. Si la persona ya tocó o movió la pantalla ese aviso no llega nunca, y
+ * esto es todo lo que se espera de más.
+ */
+export const MARGEN_AVISO_MS = 100
+
+/**
  * Los cuadros de pantalla de verdad. Se toman al cargar este módulo porque
  * `main.tsx` los cambia por un temporizador cuando `navigator.webdriver` está
  * puesto (lo necesita el prerender), y con ese pasan dos «cuadros» sin que se
@@ -75,24 +82,47 @@ function hayPortadaPintada(e: Entorno): e is Entorno & { root: HTMLElement } {
   return e.pathname === '/' && !!e.snapshotUrl && !!e.root && e.root.childElementCount > 0
 }
 
+/** El aviso con que el navegador anota ESTA foto como pintada; null si no lo da. */
+function avisoDePintado(foto: HTMLImageElement): { llega: Promise<void>; soltar: () => void } | null {
+  if (!window.PerformanceObserver?.supportedEntryTypes?.includes('largest-contentful-paint')) return null
+  let vigia: PerformanceObserver
+  const llega = new Promise<void>((lista) => {
+    vigia = new PerformanceObserver((avisos) => {
+      if ((avisos.getEntries() as LargestContentfulPaint[]).some((a) => a.element === foto)) lista()
+    })
+    vigia.observe({ type: 'largest-contentful-paint', buffered: true })
+  })
+  return { llega, soltar: () => vigia.disconnect() }
+}
+
 /**
  * Se cumple cuando la foto principal del HTML ya se pintó, o de inmediato si no hay
  * ninguna que esperar: portada sin foto, foto rota, navegador sin `decode()` o
  * pestaña oculta, donde no se entregan cuadros.
  *
- * `decode()` espera la descarga y deja la foto descomprimida; después, en un cuadro
- * se pinta y el siguiente confirma que ese terminó. Contar solo los dos cuadros no
- * alcanzaba: con el equipo exigido, una de cada siete veces React ganaba igual.
+ * Manda el aviso del navegador. Que la foto esté descomprimida y hayan pasado dos
+ * cuadros quiere decir que ya se ve, pero no que esté anotada: si React borra la
+ * etiqueta antes de eso, Lighthouse descarta esa foto y cuenta la que React vuelve
+ * a poner. Pasó en uno de seis informes del 22-dic-2026 (86 en vez de 97), con la
+ * foto ya visible en su captura. Los dos cuadros quedan para los navegadores sin ese
+ * aviso y, con `MARGEN_AVISO_MS`, para cuando no llega.
  */
 async function fotoPrincipalPintada(root: HTMLElement, cuadro: Entorno['cuadro'] = cuadroReal): Promise<void> {
   const foto = root.querySelector<HTMLImageElement>(SELECTOR_FOTO_PRINCIPAL)
   if (!foto?.decode || !cuadro || document.visibilityState === 'hidden') return
-  try {
+  const aviso = avisoDePintado(foto)
+  const porCuadros = async () => {
     await foto.decode()
-  } catch {
-    return
+    await new Promise<void>((lista) => cuadro(() => cuadro(() => lista())))
+    if (aviso) await new Promise((r) => setTimeout(r, MARGEN_AVISO_MS))
   }
-  await new Promise<void>((lista) => cuadro(() => cuadro(() => lista())))
+  try {
+    await Promise.race(aviso ? [aviso.llega, porCuadros()] : [porCuadros()])
+  } catch {
+    // Foto rota: no hay nada que esperar.
+  } finally {
+    aviso?.soltar()
+  }
 }
 
 /**
