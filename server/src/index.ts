@@ -3,6 +3,7 @@ import { createLogger, borrarRegistrosSinFecha, logDir, retentionDays } from './
 import { initScheduler, stopScheduler } from './jobs/scheduler.js'
 import { cleanupExpiredTokens, cleanupExpiredMagicLinks } from './services/auth.js'
 import { taskRegistry } from './lib/taskRegistry.js'
+import { notifyJobFailure } from './lib/notify.js'
 import app from './app.js'
 
 const log = createLogger('server')
@@ -23,6 +24,9 @@ if ((process.env.JWT_SECRET?.length ?? 0) < 32) {
 
 const DRAIN_POLL_MS = 500
 const FORCE_EXIT_MS = 10_000
+const SCHEDULER_RETRY_MS = 30_000
+/** El correo sale recién al tercer intento fallido: un tropiezo de segundos no es noticia. */
+const SCHEDULER_ALERT_AT = 3
 
 let shuttingDown = false
 
@@ -31,14 +35,35 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000 // 1 hour
 const server = app.listen(PORT, () => {
   log.info({ port: PORT }, 'server started')
 
-  Promise.resolve().then(() => initScheduler()).catch(err => {
-    log.error({ err }, 'scheduler initialization failed')
-  })
+  void startScheduler()
 
   // Los registros del formato sin fecha (anterior al 3-nov-2026) que pasaron el
   // plazo de la Politica: la limpieza de pino-roll ya no los reconoce (lib/logger.ts).
   void limpiarRegistrosSinFecha()
 })
+
+/**
+ * Si la base no responde al arrancar, `initScheduler` falla al leer `job_runs`.
+ * Antes se intentaba una sola vez: el sitio quedaba arriba sin ninguna tarea
+ * programada hasta el reinicio siguiente, y solo lo decía una línea del log
+ * (A48, 24-dic-2026).
+ */
+async function startScheduler(): Promise<void> {
+  for (let attempt = 1; !shuttingDown; attempt++) {
+    try {
+      await initScheduler()
+      return
+    } catch (err) {
+      log.error({ err, attempt }, 'scheduler initialization failed, will retry')
+      stopScheduler() // lo que haya alcanzado a registrar no puede quedar dos veces
+      if (attempt === SCHEDULER_ALERT_AT) {
+        const detail = err instanceof Error ? err.message : String(err)
+        notifyJobFailure('scheduler', `Las tareas programadas no han podido partir: el sitio responde, pero no rastrea, no publica ni manda el boletín. El servidor lo sigue intentando cada ${SCHEDULER_RETRY_MS / 1000} segundos. Detalle: ${detail}`).catch(() => {})
+      }
+      await new Promise((resolve) => setTimeout(resolve, SCHEDULER_RETRY_MS))
+    }
+  }
+}
 
 const tokenCleanupTimer = setInterval(async () => {
   if (shuttingDown) return

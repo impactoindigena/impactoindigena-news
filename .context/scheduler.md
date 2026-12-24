@@ -12,6 +12,8 @@ On server startup, `initScheduler()`:
 3. Checks for overdue jobs (last run + interval < now) and runs them immediately
 4. Logs which jobs were registered, skipped, or triggered
 
+**A database that does not answer** (A48, 24-dic-2026). At startup, `index.ts` retries `initScheduler()` every 30 seconds until it works and sends one alert on the third failure; before, it tried once and the site stayed up with no scheduled jobs until the next restart. When a job is about to start, `runJob` cannot write to `job_runs`: the job does not run, the failure is alerted, and the next cron tries again; before, the rejection escaped `runJob` and Node ended the whole server.
+
 ## Candado: un servidor local no programa jobs contra producción
 
 El `server/.env` local apuntaba a la base de producción en Azure. Sin este

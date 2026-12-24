@@ -79,6 +79,10 @@ external entity RunningJobSet {
 -- Guard (25-oct-2026): a process outside production whose database is
 -- remote schedules nothing, at startup or on hot reload. The local .env
 -- points at the production database. See server/src/jobs/schedulerGuard.ts.
+--
+-- If the database does not answer at startup, this rule is retried until it
+-- does, and a failure that lasts is alerted: a site that is up with no
+-- scheduled jobs looks healthy and publishes nothing.
 rule InitScheduler {
     when: ServerStarts()
     requires: SchedulerMayStart()
@@ -127,7 +131,10 @@ rule RunJobFromScheduler {
     ensures: ExecuteJob(job)
 }
 
--- Shared execution logic for all trigger paths.
+-- Shared execution logic for all trigger paths. If the start cannot be
+-- recorded (the database does not answer), the handler does not run, the
+-- run counts as failed and is alerted, and the job is free for its next
+-- cron. It never takes the server down.
 rule ExecuteJob {
     when: ExecuteJob(job)
 

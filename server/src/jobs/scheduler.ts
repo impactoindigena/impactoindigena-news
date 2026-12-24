@@ -174,17 +174,19 @@ async function runJob(jobName: string, handler: () => Promise<void>): Promise<vo
   runningJobs.add(jobName)
   log.info({ jobName }, 'started')
 
-  await prisma.jobRun.update({
-    where: { jobName },
-    data: { lastStartedAt: new Date(), lastError: null },
-  })
-
   // Contexto de la corrida (6B2 y 6B3): las llamadas al modelo suman aquí sus
   // tokens y el job puede anotar la cola. Al terminar va a `job_run_events`.
   const ctx = newRunContext(jobName)
   const startedAt = new Date()
 
   try {
+    // Dentro del `try` (A48, 24-dic-2026): si la base no responde justo al
+    // partir, o la fila del job ya no está, el rechazo salía de `runJob`, el cron
+    // no lo recogía y Node botaba el servidor entero.
+    await prisma.jobRun.update({
+      where: { jobName },
+      data: { lastStartedAt: new Date(), lastError: null },
+    })
     await runInContext(ctx, handler)
     await prisma.jobRun.update({
       where: { jobName },
@@ -210,10 +212,12 @@ async function runJob(jobName: string, handler: () => Promise<void>): Promise<vo
       if (pe.meta) errorMsg += ` | Prisma ${pe.code}: ${JSON.stringify(pe.meta)}`
     }
     log.error({ jobName, err }, 'job failed')
+    // Si lo que falló es la base, anotarlo también falla: queda en el log y el
+    // aviso de abajo sale igual, que no pasa por la base.
     await prisma.jobRun.update({
       where: { jobName },
       data: { lastError: errorMsg, lastCompletedAt: new Date() },
-    })
+    }).catch((dbErr) => log.error({ jobName, err: dbErr }, 'could not write the failure to job_runs'))
     await recordJobRunEvent(ctx, startedAt, false)
     // Un fallo que deja a un canal sin publicar lleva su propio aviso, con un
     // asunto que se reconoce y uno solo al dia por canal. El resto, el generico.
