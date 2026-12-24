@@ -37,6 +37,22 @@ export const translationSchema = z.object({
 const SYSTEM_PROMPT =
   'You are a professional Spanish-to-English translator. Every output field must be written in English.'
 
+/**
+ * Los campos del español que lee el traductor. Si uno cambia, el inglés
+ * guardado deja de ser su traducción (B64, ver `updateStory`).
+ */
+export const CAMPOS_QUE_SE_TRADUCEN = ['titleLabel', 'title', 'summary', 'quote', 'marketingBlurb', 'relevanceSummary'] as const
+
+/** El inglés de esos campos, vacío: el sitio cae al español hasta que se traduzca de nuevo. */
+export const SIN_INGLES = {
+  titleLabelEn: null,
+  titleEn: null,
+  summaryEn: null,
+  quoteEn: null,
+  marketingBlurbEn: null,
+  relevanceSummaryEn: null,
+} as const
+
 interface StoryToTranslate {
   titleLabel: string | null
   title: string | null
@@ -77,6 +93,13 @@ export class TranslationUnchangedError extends Error {
   constructor(public readonly storyId: string, public readonly fields: string[]) {
     super(`translation came back identical to the Spanish original (${fields.join(', ')})`)
     this.name = 'TranslationUnchangedError'
+  }
+}
+
+export class SpanishChangedError extends Error {
+  constructor(public readonly storyId: string) {
+    super('the Spanish original changed (or the story was deleted) while it was being translated; nothing written')
+    this.name = 'SpanishChangedError'
   }
 }
 
@@ -155,10 +178,26 @@ export async function translateStory(storyId: string): Promise<void> {
     log.warn({ storyId, campos: candadoDePersonas.campos }, 'candado de personas: traducción editada antes de guardar')
   }
 
-  await prisma.story.update({
-    where: { id: storyId },
-    data: traduccion,
-  })
+  // Se escribe solo si el español sigue siendo el que se tradujo. Si alguien lo
+  // corrigió mientras el modelo respondía, esta traducción es del texto viejo:
+  // guardarla repondría en inglés el error que se acaba de corregir.
+  try {
+    await prisma.story.update({
+      where: {
+        id: storyId,
+        titleLabel: story.titleLabel,
+        title: story.title,
+        summary: story.summary,
+        quote: story.quote,
+        marketingBlurb: story.marketingBlurb,
+        relevanceSummary: story.relevanceSummary,
+      },
+      data: traduccion,
+    })
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === 'P2025') throw new SpanishChangedError(storyId)
+    throw err
+  }
 
   log.info({ storyId }, 'translation complete')
 
@@ -169,6 +208,17 @@ export async function translateStory(storyId: string): Promise<void> {
   } catch (err) {
     log.warn({ err, storyId }, 'story body translation failed')
   }
+}
+
+/**
+ * Vuelve a traducir una noticia recién corregida sin hacer esperar a quien
+ * guarda. Nunca lanza. Si falla, o si el servidor se reinicia a la mitad, la
+ * noticia queda sin inglés y la retoma `translateRecentUntranslated`.
+ */
+export function retranslateInBackground(storyId: string): void {
+  translateStory(storyId).catch((err) => {
+    log.warn({ err, storyId }, 'no se rehízo el inglés de la noticia corregida; se retoma en la próxima publicación')
+  })
 }
 
 // ─── La nota con claves (B3, 25-oct-2026) ───────────────────────────────────
@@ -246,7 +296,9 @@ export async function translateStoryBody(storyId: string): Promise<'translated' 
  * portada), nada volvía a intentarla y la noticia quedaba en español con el
  * sitio en inglés. Acotado en días y en cantidad para que una noticia que falla
  * siempre no gaste llamadas sin fin: deja de intentarse cuando sale de la
- * ventana. Solo mira `titleEn` vacío en noticias que tienen título; las
+ * ventana. La ventana cuenta desde la publicación o desde el último cambio:
+ * corregir una noticia vieja le borra el inglés (B64), y sin lo segundo un
+ * fallo la dejaría en español para siempre. Solo mira `titleEn` vacío en noticias que tienen título; las
  * copias del español y las noticias sin título las sigue cubriendo
  * `scripts/backfill-translations.ts`.
  */
@@ -264,7 +316,7 @@ export async function translateRecentUntranslated(opts: {
     where: {
       status: 'published',
       titleEn: null,
-      datePublished: { gte: since },
+      OR: [{ datePublished: { gte: since } }, { updatedAt: { gte: since } }],
       // Solo es pendiente lo que la traducción puede cumplir: sin título en
       // español nunca habrá `titleEn`, y la noticia se volvería a traducir en
       // cada corrida de la ventana, contada como traducida (revisión del

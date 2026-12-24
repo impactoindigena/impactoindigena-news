@@ -24,8 +24,17 @@ vi.mock('../lib/logger.js', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
 }))
 
-const { translateStory, translateStoriesBatch, translateRecentUntranslated, isUntranslated, TranslationUnchangedError } =
-  await import('./translation.js')
+const {
+  translateStory,
+  translateStoriesBatch,
+  translateRecentUntranslated,
+  retranslateInBackground,
+  isUntranslated,
+  TranslationUnchangedError,
+  SpanishChangedError,
+  CAMPOS_QUE_SE_TRADUCEN,
+  SIN_INGLES,
+} = await import('./translation.js')
 
 const STORY = {
   id: 's1',
@@ -274,11 +283,15 @@ describe('translateRecentUntranslated — rescate de las que quedaron sin inglé
     // Una noticia sin título nunca tendrá titleEn: si entrara, se retraduciría
     // en cada corrida de la ventana y se contaría como traducida.
     expect(q.where.AND).toEqual([{ title: { not: null } }, { title: { not: '' } }])
-    expect(q.where.OR).toBeUndefined()
     expect(q.where.id).toEqual({ notIn: ['nueva'] })
-    const desde = q.where.datePublished.gte.getTime()
+    const [porFecha, porCambio] = q.where.OR
+    const desde = porFecha.datePublished.gte.getTime()
     expect(antes - desde).toBeGreaterThanOrEqual(3 * 86400000 - 1000)
     expect(antes - desde).toBeLessThanOrEqual(3 * 86400000 + 1000)
+    // B64: corregir una noticia vieja le borra el inglés. Si la traducción
+    // falla, solo la fecha del cambio la mantiene en la ventana.
+    expect(q.where.OR).toHaveLength(2)
+    expect(porCambio.updatedAt.gte.getTime()).toBe(desde)
     expect(q.take).toBe(10)
     expect(q.orderBy[0]).toEqual({ relevance: { sort: 'desc', nulls: 'last' } })
     expect(r).toEqual({ pending: 1, translated: 1, failed: 0 })
@@ -310,5 +323,75 @@ describe('translateRecentUntranslated — rescate de las que quedaron sin inglé
     const r = await translateRecentUntranslated({ days: 3, limit: 10 })
     expect(r).toEqual({ pending: 0, translated: 0, failed: 0 })
     expect(mockInvoke).not.toHaveBeenCalled()
+  })
+})
+
+// B64, 24-dic-2026: ocho noticias corregidas en español seguían con el error
+// publicado en inglés, porque nada rehacía la traducción.
+describe('translateStory — el español cambió mientras se traducía', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('escribe solo si los seis textos siguen siendo los que se tradujeron', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce({ ...STORY, quote: null })
+    mockInvoke.mockResolvedValueOnce(TRADUCIDA)
+    await translateStory('s1')
+    const { where } = mockPrisma.story.update.mock.calls[0][0]
+    expect(where).toEqual({ ...STORY, quote: null })
+  })
+
+  it('si cambió, avisa con un error propio en vez de guardar la traducción del texto viejo', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(STORY)
+    mockInvoke.mockResolvedValueOnce(TRADUCIDA)
+    mockPrisma.story.update.mockRejectedValueOnce({ code: 'P2025' })
+    await expect(translateStory('s1')).rejects.toBeInstanceOf(SpanishChangedError)
+  })
+
+  it('cualquier otro error de la base sale tal cual', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(STORY)
+    mockInvoke.mockResolvedValueOnce(TRADUCIDA)
+    mockPrisma.story.update.mockRejectedValueOnce(new Error('sin conexión'))
+    await expect(translateStory('s1')).rejects.toThrow('sin conexión')
+  })
+})
+
+describe('retranslateInBackground', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('traduce y escribe', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(STORY)
+    mockInvoke.mockResolvedValueOnce(TRADUCIDA)
+    retranslateInBackground('s1')
+    await vi.waitFor(() => expect(mockPrisma.story.update).toHaveBeenCalledTimes(1))
+    expect(mockPrisma.story.update.mock.calls[0][0].data.titleEn).toBe('Canada advanced land claims')
+  })
+
+  it('un fallo del modelo no deja una promesa rechazada suelta, que botaría el servidor', async () => {
+    const sueltas: unknown[] = []
+    const anotar = (e: unknown) => sueltas.push(e)
+    process.on('unhandledRejection', anotar)
+    try {
+      mockPrisma.story.findUnique.mockResolvedValueOnce(STORY)
+      mockInvoke.mockRejectedValueOnce(new Error('content filter'))
+      expect(() => retranslateInBackground('s1')).not.toThrow()
+      await vi.waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(sueltas).toEqual([])
+      expect(mockPrisma.story.update).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', anotar)
+    }
+  })
+})
+
+describe('los campos que se borran son los que el traductor vuelve a escribir', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('si mañana se traduce un campo más, esta lista tiene que crecer con él', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(STORY)
+    mockInvoke.mockResolvedValueOnce(TRADUCIDA)
+    await translateStory('s1')
+    const escritos = Object.keys(mockPrisma.story.update.mock.calls[0][0].data).sort()
+    expect(Object.keys(SIN_INGLES).sort()).toEqual(escritos)
+    expect(CAMPOS_QUE_SE_TRADUCEN.map((c) => `${c}En`).sort()).toEqual(escritos)
   })
 })

@@ -41,6 +41,7 @@ const mockPrisma = vi.hoisted(() => ({
 }))
 
 vi.mock('../../lib/prisma.js', () => ({ default: mockPrisma }))
+vi.mock('../../services/translation.js', () => ({ CAMPOS_QUE_SE_TRADUCEN: ['title'], SIN_INGLES: {}, retranslateInBackground: vi.fn() }))
 vi.mock('../../services/crawler.js', () => ({
   crawlFeed: vi.fn(),
   crawlAllDueFeeds: vi.fn(),

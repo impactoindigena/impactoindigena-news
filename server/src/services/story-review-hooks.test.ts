@@ -14,6 +14,7 @@ const register = vi.hoisted(() => vi.fn())
 
 vi.mock('../lib/prisma.js', () => ({ default: mockPrisma }))
 vi.mock('./communityReview.js', () => ({ registerCommunityReviews: register }))
+vi.mock('./translation.js', () => ({ CAMPOS_QUE_SE_TRADUCEN: ['title'], SIN_INGLES: {}, retranslateInBackground: vi.fn() }))
 vi.mock('../lib/vectors.js', () => ({
   searchByEmbedding: vi.fn(),
   fetchStoryForEmbedding: vi.fn().mockResolvedValue({ id: 'x', status: 'selected', title: 't', titleLabel: null, summary: 's' }),

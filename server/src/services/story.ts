@@ -19,6 +19,7 @@ import { nombreDelMedio } from '../lib/publisher.js'
 import { conTextoParaCompartir } from '../lib/textoParaCompartir.js'
 import { registerCommunityReviews } from './communityReview.js'
 import { avisoParaNota } from './avisoClientes.js'
+import { CAMPOS_QUE_SE_TRADUCEN, SIN_INGLES, retranslateInBackground } from './translation.js'
 
 const log = createLogger('story')
 
@@ -399,7 +400,34 @@ async function preparePublishData(id: string): Promise<Record<string, any>> {
 
 const EMBEDDING_RELEVANT_FIELDS = ['title', 'titleLabel', 'summary'] as const
 
+/**
+ * ¿La edición cambia algún texto que tiene traducción? Compara con lo guardado
+ * porque el panel manda todos los campos, también los que nadie tocó.
+ */
+async function cambiaUnTextoTraducido(id: string, data: Record<string, any>): Promise<boolean> {
+  const enviados = CAMPOS_QUE_SE_TRADUCEN.filter((c) => data[c] !== undefined)
+  if (enviados.length === 0) return false
+  const actual = await prisma.story.findUnique({
+    where: { id },
+    select: { titleLabel: true, title: true, summary: true, quote: true, marketingBlurb: true, relevanceSummary: true },
+  })
+  return actual !== null && actual !== undefined && enviados.some((c) => (data[c] ?? '') !== (actual[c] ?? ''))
+}
+
+/**
+ * Edita una noticia. Si cambia un texto que tiene traducción, el inglés viejo se
+ * borra en el mismo guardado y se rehace en segundo plano (B64): hasta el
+ * 24-dic-2026 una corrección en español dejaba el error publicado en inglés.
+ */
 export async function updateStory(id: string, data: Record<string, any>): Promise<Story> {
+  const rehacerIngles = await cambiaUnTextoTraducido(id, data)
+  const story = await guardarStory(id, rehacerIngles ? { ...data, ...SIN_INGLES } : data)
+  // Solo lo publicado: lo demás se traduce al publicarse.
+  if (rehacerIngles && story.status === 'published') retranslateInBackground(id)
+  return story
+}
+
+async function guardarStory(id: string, data: Record<string, any>): Promise<Story> {
   const updateData = { ...data }
   // Convert date strings to Date objects if present
   if (updateData.sourceDatePublished !== undefined) {

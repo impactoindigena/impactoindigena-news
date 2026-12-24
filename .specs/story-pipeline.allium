@@ -421,13 +421,30 @@ rule Translate {
     ensures: story.summary_en = translate(story.summary) or story.summary_en = null
 }
 
+rule RetranslateEditedStory {
+    when: EditorSavesStory(story, changes)
+    -- Added 2026-12-24 (B64): correcting the Spanish left the error published
+    -- in English. Same contract as ReviewBody for the body. A save that changes
+    -- none of the six translated texts leaves the English alone.
+    requires: changes modifies any of { title_label, title, summary, quote, marketing_blurb, relevance_summary }
+
+    ensures: all English display fields = null                   -- same write as the edit
+    ensures: story.status = published implies Translate(story) is attempted, without delaying the save
+}
+
+invariant TranslationMatchesTheCurrentSpanish {
+    -- Checked at the write point: a translation of a text that changed while
+    -- the model was answering is discarded (SpanishChangedError).
+    forall t: write of English display fields: t.source_text = story.spanish_display_fields at write time
+}
+
 rule RetryRecentTranslations {
     when: PublishStoriesJob ran
     -- Added 2026-11-23: Translate only ever saw the stories of its own run,
     -- so a story whose translation failed stayed Spanish-only forever (that
     -- day, the homepage's featured story). Every run of the publish job, even
-    -- one with nothing new to publish, retries the published stories of the
-    -- last TRANSLATION_CATCHUP_DAYS days (default 3) that still have no
+    -- one with nothing new to publish, retries the published stories published
+    -- or changed in the last TRANSLATION_CATCHUP_DAYS days (default 3) that still have no
     -- title_en, highest relevance first, at most TRANSLATION_CATCHUP_LIMIT
     -- (default 10), excluding the ones this run already tried. Bounded so a
     -- story that always fails stops costing calls once it leaves the window.
@@ -436,7 +453,7 @@ rule RetryRecentTranslations {
     ensures: forall story: Story
         story.status = published and story.title_en = null
         and story.title != null and story.title != ""
-        and story.date_published >= now - catch_up_days
+        and (story.date_published >= now - catch_up_days or story.updated_at >= now - catch_up_days)
         implies Translate is attempted again (within catch_up_limit)
 }
 
