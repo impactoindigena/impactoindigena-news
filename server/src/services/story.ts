@@ -1020,8 +1020,8 @@ export async function getRelatedStories(slug: string, limit: number = config.rel
   }
 
   // 2. Find the source story and verify it has an embedding
-  const rows = await prisma.$queryRaw<{ id: string; title: string | null; title_label: string | null }[]>`
-    SELECT id, title, title_label FROM stories
+  const rows = await prisma.$queryRaw<{ id: string; title: string | null; title_label: string | null; date_crawled: Date }[]>`
+    SELECT id, title, title_label, date_crawled FROM stories
     WHERE slug = ${slug} AND status = 'published' AND embedding IS NOT NULL
     LIMIT 1
   `
@@ -1042,10 +1042,13 @@ export async function getRelatedStories(slug: string, limit: number = config.rel
   `
   if (candidates.length === 0) return []
 
-  // 4. If we have fewer candidates than needed, skip LLM and return all
+  // 4. Skip the LLM when there is nothing to choose, or when the story is old
+  // (B78): this runs on every visit, the cache is in memory, and crawlers go
+  // through the whole archive. Old stories keep the cosine order.
+  const rerankSince = Date.now() - config.relatedStories.rerankMaxAgeDays * 24 * 60 * 60 * 1000
   let selectedIds: string[]
-  if (candidates.length <= displayCount) {
-    selectedIds = candidates.map((c) => c.id)
+  if (candidates.length <= displayCount || source.date_crawled.getTime() < rerankSince) {
+    selectedIds = candidates.slice(0, displayCount).map((c) => c.id)
   } else {
     // 5. LLM re-ranking
     try {

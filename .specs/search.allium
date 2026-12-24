@@ -31,6 +31,7 @@ config {
     related_candidate_multiplier: Integer = 3
     related_cache_hours: Integer = 24
     related_max_cache_size: Integer = 500
+    related_rerank_max_age: Duration = 14.days     -- older stories keep the cosine order
     related_model_tier: String = "medium"
 }
 
@@ -123,10 +124,14 @@ rule ComputeRelatedStories {
         where_status: published
     )
 
-    -- Step 4: If fewer candidates than needed, skip LLM and return all
-    if candidates.count <= display_count:
-        ensures: related_cache_set(slug, candidates -> id)
-        ensures: RelatedStoriesResult(candidates -> id, display_count)
+    -- Step 4: Skip the LLM when there is nothing to choose, or when the story
+    -- is old. This rule runs on public visits: crawlers walk the whole archive
+    -- and each miss was a paid call, about as much per day as all the jobs
+    -- together (24-dic-2026).
+    let is_old = source.date_crawled < now - config.related_rerank_max_age
+    if candidates.count <= display_count or is_old:
+        ensures: related_cache_set(slug, candidates.first(display_count) -> id)
+        ensures: RelatedStoriesResult(candidates.first(display_count) -> id, display_count)
     else:
         -- Step 5: LLM re-ranking — pick the most editorially relevant
         -- candidates based on title/label similarity to the source.

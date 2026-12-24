@@ -495,6 +495,14 @@ export const config = {
     cacheHours: 72, // 3 days in-memory
     httpCacheSeconds: 259200, // 3 days
     modelTier: 'small' as const,
+    /**
+     * Solo las noticias que entraron en estos días eligen sus relacionadas con
+     * la IA; las demás usan el orden por cercanía que ya calcula la base (B78).
+     * Esto corre en cada visita: el 24-dic-2026, entre las 00:59 y las 08:32,
+     * hubo 367 llamadas para 363 noticias distintas, 300 de ellas de más de 14
+     * días. Una visita por noticia y de madrugada: es el patrón de los robots.
+     */
+    rerankMaxAgeDays: 14,
   },
   feedQuality: {
     cacheMinutes: 10,
