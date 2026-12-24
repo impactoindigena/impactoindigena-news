@@ -191,6 +191,32 @@ function sumOverLists(campaignStats: unknown, field: string): number {
   return campaignStats.reduce((total: number, list) => total + (Number(list?.[field]) || 0), 0)
 }
 
+/** Estados en que una campaña no salió ni va a salir sola. En cualquier otro, Brevo ya la tomó. */
+const NO_SALIO = new Set(['draft', 'cancelled', 'cancelling'])
+
+/**
+ * ¿Brevo ya tomó una edición para la lista del boletín desde `desde`?
+ *
+ * Se le pregunta a Brevo y no a la base porque importa justo cuando la base no se
+ * enteró: si el semanal falla después de que Brevo lo aceptó, la edición queda en
+ * borrador y el envío de las 9:00, o un «Run» desde el panel, mandaba otra.
+ */
+export async function edicionYaEnviada(desde: Date, enElNombre = ''): Promise<boolean> {
+  return withRetry(
+    async () => {
+      const { data } = await client.get('/emailCampaigns', { params: { limit: 20, sort: 'desc', excludeHtmlContent: true } })
+      const campanas: { name: string; status: string; createdAt: string; recipients?: { lists?: number[] } }[] = data.campaigns ?? []
+      return campanas.some((c) =>
+        new Date(c.createdAt) >= desde
+        && !NO_SALIO.has(c.status)
+        && !c.name.startsWith('[TEST]')
+        && c.name.includes(enElNombre)
+        && c.recipients?.lists?.includes(LISTA_BOLETIN) === true)
+    },
+    { retries: 3, retryOn: isRetryableError },
+  )
+}
+
 export async function getCampaignDelivery(id: string): Promise<CampaignDelivery> {
   return withRetry(
     async () => {

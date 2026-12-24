@@ -3,7 +3,7 @@
  *
  * Runs every Monday (seeded as cron `0 6 * * 1`, Chile time; the schedule that
  * counts is the `job_runs` row, which the seed never overwrites).
- * Covers stories from the past 7 days, sends live to all subscribers.
+ * Picks from the recent stories that no edition has carried yet, sends live to all subscribers.
  * Title format: "Impacto Indígena News — Semana N° XX (D–D de MMMM de YYYY)"
  */
 import { createLogger } from '../lib/logger.js'
@@ -17,6 +17,7 @@ import {
   sendLive,
   refrescarEnviosRecientes,
 } from '../services/newsletter.js'
+import { edicionYaEnviada } from '../services/brevo.js'
 
 const log = createLogger('send_weekly_newsletter')
 
@@ -75,6 +76,11 @@ export async function runSendWeeklyNewsletter(): Promise<void> {
   })
   if (existing) {
     log.info({ newsletterId: existing.id }, 'weekly newsletter already sent this week, skipping')
+    return
+  }
+
+  if (await edicionYaEnviada(startOfWeek, 'Semana N°')) {
+    log.warn('Brevo already took the weekly edition that the database does not show, skipping')
     return
   }
 

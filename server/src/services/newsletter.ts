@@ -29,7 +29,7 @@ const ISSUE_DOT_COLORS: Record<string, string> = {
 }
 const DEFAULT_DOT_COLOR = '#f472b6'
 
-/** Fixed display order for top-level issues in the newsletter */
+/** Fixed display order for top-level issues in the newsletter. The ones missing here go after, by name. */
 const ISSUE_ORDER = ['cambio-climatico', 'derechos-indigenas', 'desarrollo-sostenible-y-autodeterminado', 'cultura-y-conocimientos-ancestrales', 'chile-indigena']
 
 function getIssueDotColor(slug: string): string {
@@ -39,6 +39,31 @@ function getIssueDotColor(slug: string): string {
 function getIssueSortIndex(slug: string): number {
   const idx = ISSUE_ORDER.indexOf(slug)
   return idx >= 0 ? idx : ISSUE_ORDER.length
+}
+
+/** Tarjetas por tema en el correo. Se eligen las mismas que se muestran: antes se elegían 4 y la cuarta se perdía. */
+const TARJETAS_POR_TEMA = 3
+
+/**
+ * A lo más `max` noticias por tema, aunque el modelo devuelva más. El prompt pide
+ * una cantidad exacta, pero pedírselo no es un límite: el 21-dic-2026 devolvió 214
+ * de 219 y el semanal pesó 354 KB (Gmail corta sobre 102, y la baja va al final).
+ * Donde se pasa quedan las más relevantes: si copia la lista, su orden no dice nada.
+ */
+export function toparPorTema(
+  ids: string[],
+  candidatas: { id: string; issueName: string; relevance: number | null }[],
+  max: number,
+): string[] {
+  const porId = new Map(candidatas.map((c) => [c.id, c]))
+  const porTema = new Map<string, typeof candidatas>()
+  for (const id of new Set(ids)) {
+    const candidata = porId.get(id)
+    if (!candidata) continue // fuera de la lista larga, o inventado
+    porTema.set(candidata.issueName, [...(porTema.get(candidata.issueName) ?? []), candidata])
+  }
+  return [...porTema.values()].flatMap((elegidas) =>
+    elegidas.sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0)).slice(0, max).map((c) => c.id))
 }
 
 interface NewsletterFilters {
@@ -87,13 +112,17 @@ export async function assignStories(newsletterId: string) {
   const newsletter = await prisma.newsletter.findUnique({ where: { id: newsletterId } })
   if (!newsletter) throw new Error('Newsletter not found')
 
-  // Collect story IDs already used in newsletters published in the last 7 days
-  // (covers both sends in a Mon+Thu schedule) to prevent repetition across editions.
+  const cutoff = new Date(Date.now() - config.content.storyAssignmentDays * 24 * 60 * 60 * 1000)
+
+  // Collect story IDs already used in published newsletters, over the same window as
+  // the candidates, so a story never repeats. It was a fixed 7 days, and editions go
+  // out exactly 7 days apart: whether the previous one counted was decided by
+  // milliseconds. On 21-dic-2026 nine stories repeated; on 3-dic, seven.
   const recentlySent = await prisma.newsletter.findMany({
     where: {
       id: { not: newsletterId },
       status: ContentStatus.published,
-      createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+      createdAt: { gte: cutoff },
     },
     select: { selectedStoryIds: true },
   })
@@ -104,7 +133,6 @@ export async function assignStories(newsletterId: string) {
   // article re-surfaced by a feed (e.g. a 2022 piece) gets a recent dateCrawled
   // and lands in the newsletter. datePublished is the article's own date; a null
   // date fails `gte`, so undated stories are also kept out of the newsletter.
-  const cutoff = new Date(Date.now() - config.content.storyAssignmentDays * 24 * 60 * 60 * 1000)
   const stories = await prisma.story.findMany({
     where: {
       status: StoryStatus.published,
@@ -141,6 +169,7 @@ export async function selectStoriesForNewsletter(newsletterId: string) {
       sourceTitle: true,
       summary: true,
       emotionTag: true,
+      relevance: true,
       issue: { select: { id: true, name: true, parentId: true, parent: { select: { name: true } } } },
       feed: { select: { issue: { select: { name: true, parentId: true, parent: { select: { name: true } } } } } },
     },
@@ -158,6 +187,7 @@ export async function selectStoriesForNewsletter(newsletterId: string) {
       summary: s.summary,
       issueName,
       emotionTag: s.emotionTag,
+      relevance: s.relevance,
     }
   })
 
@@ -169,11 +199,8 @@ export async function selectStoriesForNewsletter(newsletterId: string) {
     'selecting stories for newsletter',
   )
 
-  const prompt = buildNewsletterSelectPrompt(
-    storiesForPrompt,
-    config.newsletter.storiesPerIssue,
-    issueNames,
-  )
+  const porTema = Math.min(config.newsletter.storiesPerIssue, TARJETAS_POR_TEMA)
+  const prompt = buildNewsletterSelectPrompt(storiesForPrompt, porTema, issueNames)
 
   await rateLimitDelay()
   const llm = getLLMByTier(config.newsletter.selectModelTier)
@@ -183,12 +210,10 @@ export async function selectStoriesForNewsletter(newsletterId: string) {
     { retries: 3 },
   )
 
-  // Only keep IDs that exist in the longlist
-  const longlistSet = new Set(newsletter.storyIds)
-  const selectedIds = response.selectedIds.filter(id => longlistSet.has(id))
+  const selectedIds = toparPorTema(response.selectedIds, storiesForPrompt, porTema)
 
   log.info(
-    { newsletterId, selectedCount: selectedIds.length, requestedCount: config.newsletter.storiesPerIssue * issueNames.length },
+    { newsletterId, selectedCount: selectedIds.length, returnedCount: response.selectedIds.length, requestedCount: porTema * issueNames.length },
     'newsletter story selection complete',
   )
 
@@ -235,12 +260,16 @@ export async function generateContent(newsletterId: string) {
     return { name: issue.name, slug: issue.slug }
   }
 
-  // Sort by fixed issue order, then by title within each group
+  // Sort by fixed issue order, then by issue name, then by title within each group.
+  // Without the name, issues missing from ISSUE_ORDER tie and mix by title: the email
+  // repeated their headers (91 headers for 8 issues on 21-dic-2026, 15 for 7 on 24-dic).
   stories.sort((a, b) => {
-    const slugA = resolveIssue(a).slug
-    const slugB = resolveIssue(b).slug
-    const orderDiff = getIssueSortIndex(slugA) - getIssueSortIndex(slugB)
+    const issueA = resolveIssue(a)
+    const issueB = resolveIssue(b)
+    const orderDiff = getIssueSortIndex(issueA.slug) - getIssueSortIndex(issueB.slug)
     if (orderDiff !== 0) return orderDiff
+    const nameDiff = issueA.name.localeCompare(issueB.name)
+    if (nameDiff !== 0) return nameDiff
     const titleA = a.title || a.sourceTitle || ''
     const titleB = b.title || b.sourceTitle || ''
     return titleA.localeCompare(titleB)
@@ -423,7 +452,7 @@ function extractFlashStories(contentSections: string[]): Array<{ title: string; 
   return results
 }
 
-/** Format newsletter.createdAt as "Semana N° XX — Del DD al DD de MMMM de YYYY" in Spanish */
+/** Format a date as "Semana N° XX — Del DD al DD de MMMM de YYYY" in Spanish */
 function formatEditionDate(date: Date): string {
   const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
     'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -535,8 +564,8 @@ export async function generateHtmlContent(newsletterId: string): Promise<string>
     </tr>`)
     }
 
-    // Individual story blocks — max 3 per category
-    const cappedChunks = storyChunks.slice(0, 3)
+    // Individual story blocks — the selection already caps them (toparPorTema)
+    const cappedChunks = storyChunks.slice(0, TARJETAS_POR_TEMA)
     for (const storyLines of cappedChunks) {
       let title = ''
       let metaLine = ''
@@ -637,7 +666,9 @@ export async function generateHtmlContent(newsletterId: string): Promise<string>
   }
 
   // ── Build complete HTML ──────────────────────────────────────────────────
-  const editionDate = formatEditionDate(newsletter.createdAt)
+  // El semanal repasa la semana anterior y su título lo dice; la cabecera tomaba la de hoy (B11).
+  const diasAtras = newsletter.title.includes('Semana N°') ? 7 : 0
+  const editionDate = formatEditionDate(new Date(newsletter.createdAt.getTime() - diasAtras * 24 * 60 * 60 * 1000))
   const readingMinutes = estimateReadingTime(newsletter.content)
 
   // Intro section — only render if we have introText and it looks Spanish

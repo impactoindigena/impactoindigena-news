@@ -9,12 +9,19 @@ Newsletters and podcasts are content formats generated from published/selected s
 ## Workflow
 
 1. **Create** — `POST /api/admin/newsletters` or `/api/admin/podcasts` with a title
-2. **Assign stories** — `POST /:id/assign` auto-assigns recent published/selected stories (last 7 days)
+2. **Assign stories** — `POST /:id/assign` auto-assigns recent published stories (`config.content.storyAssignmentDays`, 14 days)
 3. **Generate content** — `POST /:id/generate` produces the content
 4. **Edit** — `PUT /:id` to manually edit generated content
 5. **Publish** — `PUT /:id` with `status: 'published'`
 
 ## Newsletter
+
+### Which stories go in (24-dic-2026)
+
+- **Candidates** (`assignStories`): stories published and crawled in the last 14 days, minus the ones any published edition selected in **the same window**. Until 24-dic the second window was a fixed 7 days, and the editions go out exactly 7 days apart: whether the previous one counted was decided by milliseconds. Nine stories repeated on 21-dic, seven on 3-dic.
+- **Selection** (`selectStoriesForNewsletter`): the model picks, and **the code caps**: at most `TARJETAS_POR_TEMA` (3) per issue, the same number the email shows. The prompt asks for an exact count, but on 21-dic the model returned 214 of 219: a 354 KB email, when Gmail clips at about 102 KB and the unsubscribe link is at the end. Where the model goes over, the most relevant stories stay. `NEWSLETTER_STORIES_PER_ISSUE` can lower the number, not raise it.
+- **Order** (`generateContent`): `ISSUE_ORDER`, then issue name, then title. Five of the eight issues are not in `ISSUE_ORDER`; without the name they mixed by title and the headers repeated (91 headers for 8 issues on 21-dic).
+- **One edition, not two:** on Mondays `send_weekly_newsletter` (6:00) and `send_newsletter` (9:00, the fallback) both run. If the weekly fails after Brevo took it, the database still says draft, so both jobs also ask Brevo (`edicionYaEnviada`) before building anything. If Brevo does not answer, the job fails in plain sight instead of risking a second email.
 
 ### Content generation (`POST /api/admin/newsletters/:id/generate`)
 
@@ -66,7 +73,7 @@ Located in `server/assets/`:
 
 The `generate_newsletter` job (default: Saturday 4am, `0 4 * * 6`) chains the full pipeline automatically:
 
-1. Pre-checks for recent published stories (last 7 days); skips silently if none
+1. Pre-checks for recent published stories (last 14 days, `storyAssignmentDays`); skips silently if none
 2. Guards against duplicate titles (skips if "Week N, YYYY" already exists)
 3. Creates newsletter, assigns stories, runs LLM selection, generates content + HTML, sends test email
 4. On mid-pipeline failure: deletes the partially-built newsletter and re-throws to the scheduler

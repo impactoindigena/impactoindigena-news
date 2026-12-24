@@ -40,8 +40,9 @@ vi.mock('../lib/retry.js', () => ({
   withRetry: vi.fn((fn: () => Promise<any>) => fn()),
 }))
 
-const { generateHtmlContent, generateContent, generateCarouselForNewsletter, assignStories } = await import('./newsletter.js')
+const { generateHtmlContent, generateContent, generateCarouselForNewsletter, assignStories, selectStoriesForNewsletter } = await import('./newsletter.js')
 const { getLLMByTier } = await import('./llm.js')
+const { config } = await import('../config.js')
 
 describe('generateHtmlContent', () => {
   beforeEach(() => {
@@ -114,6 +115,19 @@ describe('generateHtmlContent', () => {
     expect(html).toMatch(/<img [^>]*logo-horizontal-blanco\.png[^>]*alt="Impacto Ind&iacute;gena News"/)
     expect(html).toMatch(/Impacto Ind&iacute;gena News &bull; un programa de la Fundaci&oacute;n KM &bull; Chile/)
     expect(html).not.toMatch(/Voces Ind(&iacute;|í)genas/)
+  })
+
+  // El 7-dic-2026 el semanal decía «Semana 49» en el título y «Semana N° 50» en la cabecera.
+  it.each([
+    ['Impacto Indígena News — Semana N° 52 (21–27 de diciembre de 2026)', '2026-12-28T09:00:00Z', 'Semana N° 52 — Del 21 al 27 de diciembre de 2026'],
+    ['Impacto Indígena News — jueves, 31 de diciembre de 2026', '2026-12-31T12:00:00Z', 'Semana N° 53 — Del 28 de diciembre al 3 de enero de 2027'],
+  ])('la cabecera nombra la misma semana que el título: %s', async (title, creada, cabecera) => {
+    mockPrisma.newsletter.findUnique.mockResolvedValue({
+      ...baseNewsletter, title, createdAt: new Date(creada),
+      content: storyBlock({ issue: 'Territorio', title: 'Una nota', publisher: 'Medio', url: 'https://example.com/n', body: 'Texto.' }),
+    })
+    const html = await generateHtmlContent('nl-1')
+    expect(new Set(html.match(/Semana N° \d+ — [^<&]*\d{4}/g))).toEqual(new Set([cabecera]))
   })
 
   // El boletín se arma y se envía en una sola corrida: un aviso a los lectores no se
@@ -314,6 +328,92 @@ describe('assignStories', () => {
     expect(where.datePublished?.gte).toBeInstanceOf(Date)
     expect(where.dateCrawled?.gte).toBeInstanceOf(Date)
     expect(where.status).toBe('published')
+  })
+
+  it('una edición de hace siete días y unos milisegundos cuenta: sus noticias no se repiten', async () => {
+    const DIA = 24 * 60 * 60 * 1000
+    const ediciones = [
+      { createdAt: new Date(Date.now() - 7 * DIA - 122), selectedStoryIds: ['lunes-pasado'] },
+      { createdAt: new Date(Date.now() - 11 * DIA), selectedStoryIds: ['jueves-antepasado'] },
+    ]
+    mockPrisma.newsletter.findUnique.mockResolvedValue({ id: 'nl-1', selectedStoryIds: [], storyIds: [] })
+    mockPrisma.newsletter.findMany.mockImplementation(async ({ where }: any) => ediciones.filter((e) => e.createdAt >= where.createdAt.gte))
+    mockPrisma.story.findMany.mockResolvedValue([{ id: 's1' }])
+    mockPrisma.newsletter.update.mockResolvedValue({})
+
+    await assignStories('nl-1')
+
+    expect(mockPrisma.story.findMany.mock.calls[0][0].where.id.notIn).toEqual(['lunes-pasado', 'jueves-antepasado'])
+  })
+})
+
+// 21-dic-2026: se pidieron 32 y el modelo devolvió 214 de 219. El correo pesó 354 KB.
+describe('selectStoriesForNewsletter', () => {
+  const TEMAS = ['Territorio y Tierras', 'Mujeres Indígenas', 'Cambio Climático']
+  const candidatas = TEMAS.flatMap((tema, t) => Array.from({ length: 10 }, (_, i) => ({
+    id: `t${t}-r${i + 1}`, title: `Noticia ${i + 1}`, sourceTitle: 'x', summary: 'Resumen.', emotionTag: 'calm', relevance: i + 1,
+    issue: { id: `i${t}`, name: tema, parentId: null, parent: null }, feed: null,
+  })))
+
+  async function elegir(selectedIds: string[]): Promise<{ guardadas: string[]; pedido: string }> {
+    const invoke = vi.fn().mockResolvedValue({ selectedIds })
+    vi.mocked(getLLMByTier).mockReturnValueOnce({ withStructuredOutput: () => ({ invoke }) } as any)
+    mockPrisma.newsletter.findUnique.mockResolvedValue({ id: 'nl-1', storyIds: candidatas.map((c) => c.id), selectedStoryIds: [] })
+    mockPrisma.story.findMany.mockResolvedValue(candidatas)
+    mockPrisma.newsletter.update.mockResolvedValue({})
+    await selectStoriesForNewsletter('nl-1')
+    return { guardadas: mockPrisma.newsletter.update.mock.calls[0][0].data.selectedStoryIds, pedido: String(invoke.mock.calls[0][0][0].content) }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('si el modelo devuelve la lista entera, quedan tres por tema: las más relevantes', async () => {
+    const { guardadas } = await elegir(candidatas.map((c) => c.id))
+    expect(guardadas.sort()).toEqual(['t0-r10', 't0-r8', 't0-r9', 't1-r10', 't1-r8', 't1-r9', 't2-r10', 't2-r8', 't2-r9'])
+  })
+
+  it('si el modelo respeta la cantidad, queda lo que eligió aunque no sea lo más relevante', async () => {
+    const { guardadas } = await elegir(['t0-r1', 't0-r5', 't1-r2'])
+    expect(guardadas.sort()).toEqual(['t0-r1', 't0-r5', 't1-r2'])
+  })
+
+  it('descarta los repetidos y los que no estaban en la lista', async () => {
+    const { guardadas } = await elegir(['t0-r1', 't0-r1', 'inventada', 't2-r4'])
+    expect(guardadas.sort()).toEqual(['t0-r1', 't2-r4'])
+  })
+
+  it('pide las mismas que muestra el correo, aunque la configuración diga cuatro', async () => {
+    expect(config.newsletter.storiesPerIssue).toBeGreaterThan(3)
+    const { pedido } = await elegir(['t0-r1'])
+    expect(pedido).toContain('exactamente 3 noticias de cada una')
+  })
+})
+
+describe('generateContent · un encabezado por tema', () => {
+  it('no mezcla por título dos temas que no están en el orden fijo', async () => {
+    vi.clearAllMocks()
+    const nota = (title: string, name: string, slug: string) => ({
+      id: title, title, sourceTitle: title, sourceUrl: 'https://medio.cl/n', slug: title, summary: 'r', relevanceSummary: 'r', marketingBlurb: null,
+      quote: null, quoteAttribution: null, emotionTag: 'calm', sourceDatePublished: null, dateCrawled: new Date(), feed: null,
+      issue: { name, slug, parentId: null, parent: null },
+    })
+    mockPrisma.newsletter.findUnique.mockResolvedValue({ id: 'nl-1', selectedStoryIds: ['x'] })
+    mockPrisma.newsletter.update.mockImplementation(async ({ data }: any) => data)
+    mockPrisma.story.findMany.mockResolvedValue([
+      nota('A', 'Territorio y Tierras', 'territorio-y-tierras'), nota('B', 'Mujeres Indígenas', 'mujeres-indigenas'),
+      nota('C', 'Territorio y Tierras', 'territorio-y-tierras'), nota('D', 'Mujeres Indígenas', 'mujeres-indigenas'),
+      nota('E', 'Cambio Climático', 'cambio-climatico'),
+    ])
+
+    const { content } = await generateContent('nl-1')
+
+    expect(content!.match(/^#{1,2} .+$/gm)).toEqual([
+      '# Cambio Climático {cambio-climatico}', '## E',
+      '# Mujeres Indígenas {mujeres-indigenas}', '## B', '## D',
+      '# Territorio y Tierras {territorio-y-tierras}', '## A', '## C',
+    ])
   })
 })
 

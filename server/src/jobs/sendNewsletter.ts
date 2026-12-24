@@ -9,6 +9,7 @@ import {
   sendLive,
   refrescarEnviosRecientes,
 } from '../services/newsletter.js'
+import { edicionYaEnviada } from '../services/brevo.js'
 
 const log = createLogger('send_newsletter')
 
@@ -27,6 +28,11 @@ export async function runSendNewsletter(): Promise<void> {
   })
   if (existing) {
     log.info('newsletter already sent today, skipping')
+    return
+  }
+
+  if (await edicionYaEnviada(startOfDay)) {
+    log.warn('Brevo already took an edition today that the database does not show, skipping')
     return
   }
 

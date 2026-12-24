@@ -239,8 +239,9 @@ export const config = {
     totalFailThreshold: parseInt(process.env.TOTAL_FAIL_THRESHOLD || "3", 10),
   },
   content: {
-    // Must be at least 2× the newsletter dedup window (7 days) so the second
-    // weekly send always has a fresh pool to draw from.
+    // The newsletter picks from stories this recent and leaves out the ones it already
+    // sent within the same window. With two sends a week, each one draws on the
+    // stories published since the previous one.
     storyAssignmentDays: parseInt(process.env.STORY_ASSIGNMENT_DAYS || "14", 10),
   },
   // La nota con claves (B1-B4, plan del 25-oct-2026): el cuerpo de la ficha,

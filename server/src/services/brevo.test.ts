@@ -30,6 +30,7 @@ const {
   sendCampaign,
   getCampaignStats,
   getCampaignDelivery,
+  edicionYaEnviada,
   createContact,
   updateContact,
   deleteContact,
@@ -40,6 +41,43 @@ const {
 describe('Brevo API client', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  // Si el semanal falla después de que Brevo lo aceptó, la base no se entera y el
+  // envío de las 9:00 mandaba otra edición a la misma lista.
+  describe('edicionYaEnviada', () => {
+    const LUNES = new Date('2026-12-28T00:00:00.000Z')
+    const semanal = { name: 'Impacto Indígena News — Semana N° 52 (21–27 de diciembre de 2026)', status: 'sent', createdAt: '2026-12-28T09:00:08.000Z', recipients: { lists: [2] } }
+    const con = (...campaigns: unknown[]) => mockAxiosInstance.get.mockResolvedValueOnce({ data: { count: campaigns.length, campaigns } })
+
+    it.each(['sent', 'queued', 'in_process', 'archive', 'suspended'])('sí: hay una campaña de hoy en estado «%s»', async (status) => {
+      con({ ...semanal, status })
+      expect(await edicionYaEnviada(LUNES)).toBe(true)
+    })
+
+    it.each([
+      ['quedó en borrador: Brevo no la tomó', { status: 'draft' }],
+      ['se canceló', { status: 'cancelled' }],
+      ['es de antes', { createdAt: '2026-12-27T23:59:59.000Z' }],
+      ['es una prueba', { name: `[TEST] ${semanal.name}` }],
+      ['es de otra lista', { recipients: { lists: [7] } }],
+    ])('no: %s', async (_caso, cambio) => {
+      con({ ...semanal, ...cambio })
+      expect(await edicionYaEnviada(LUNES)).toBe(false)
+    })
+
+    it('el semanal solo mira semanales', async () => {
+      con({ ...semanal, name: 'Impacto Indígena News — lunes, 28 de diciembre de 2026' })
+      expect(await edicionYaEnviada(LUNES, 'Semana N°')).toBe(false)
+      con(semanal)
+      expect(await edicionYaEnviada(LUNES, 'Semana N°')).toBe(true)
+    })
+
+    it('sin campañas no falla, y no pide el HTML: cada edición pesa hasta 354 KB y el cliente corta en 1 MB', async () => {
+      mockAxiosInstance.get.mockResolvedValueOnce({ data: { count: 0 } })
+      expect(await edicionYaEnviada(LUNES)).toBe(false)
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/emailCampaigns', { params: expect.objectContaining({ excludeHtmlContent: true, sort: 'desc' }) })
+    })
   })
 
   describe('createCampaign', () => {

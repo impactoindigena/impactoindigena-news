@@ -17,8 +17,8 @@ use "./story-pipeline.allium" as pipeline
 use "./authentication.allium" as auth
 
 config {
-    story_assignment_days: Integer = 7
-    stories_per_issue: Integer = 3
+    story_assignment_days: Integer = 14
+    stories_per_issue: Integer = 3                     -- the number the email shows; the env var can only lower it
     select_model_tier: String = "medium"
     content_model_tier: String = "large"
     test_segment_id: String? = null                    -- a Brevo list id; null = the whole newsletter list
@@ -50,20 +50,31 @@ entity NewsletterSend {
 
 -- ─── Newsletter Workflow ─────────────────────────────────────────
 
--- Step 1: Assign — gather recently published stories as candidates.
+-- Step 1: Assign — gather recently published stories as candidates,
+-- leaving out what earlier editions already carried. Both windows are
+-- the same one, so no story goes out twice.
 rule AssignStories {
     when: AdminAssignsStories(newsletter)
 
+    let window_start = now - config.story_assignment_days.days
+    let already_sent = Newsletters
+        where status = published
+        and created_at >= window_start
+        and this != newsletter
+        -> selected_story_ids
     let recent = pipeline/Stories
         where status = published
-        and date_crawled >= now - config.story_assignment_days.days
+        and date_published >= window_start
+        and date_crawled >= window_start
+        and id not in already_sent
     requires: recent.count > 0
 
     ensures: newsletter.story_ids = recent -> id
 }
 
 -- Step 2: Select — LLM picks the best stories per issue, balanced
--- across the four top-level issues.
+-- across the top-level issues present in the longlist. The LLM is asked
+-- for an exact count but does not guarantee it; the cap is enforced here.
 rule SelectStories {
     when: AdminSelectsStories(newsletter)
     requires: newsletter.story_ids.count > 0
@@ -75,13 +86,18 @@ rule SelectStories {
         config.stories_per_issue
     )
 
-    ensures: newsletter.selected_story_ids = selected
+    ensures: newsletter.selected_story_ids =
+        for each issue: selected
+            where id in newsletter.story_ids
+            distinct
+            by relevance descending
+            first(config.stories_per_issue)
 }
 
 -- Step 3: Generate content — LLM writes an editorial intro; stories
--- are grouped by issue in a fixed order (human-development,
--- planet-climate, existential-threats, science-technology) and
--- formatted as markdown with issue section headers.
+-- are grouped by issue and formatted as markdown with one section
+-- header per issue: first the issues with a fixed position, then the
+-- rest by name.
 rule GenerateContent {
     when: AdminGeneratesContent(newsletter)
     requires: newsletter.selected_story_ids.count > 0
@@ -162,6 +178,20 @@ rule SendLive {
         html_content: newsletter.html,
         sent_at: if scheduled_for = null: now else: null
     )
+}
+
+-- One edition, not two — on Mondays the weekly job runs first and the
+-- daily one is its fallback. A job sends only if neither the database
+-- nor Brevo shows an edition already taken for the list (today for the
+-- daily job, this week's weekly edition for the weekly one). The provider
+-- is asked because the weekly may fail after the provider accepted it.
+-- If the provider cannot answer, the job fails and nothing is sent.
+invariant OneEditionPerRun {
+    for all job in {send_newsletter, send_weekly_newsletter}:
+        job sends implies
+            no published Newsletter in the job's period
+            and no live campaign in the job's period with status
+                not in {draft, cancelled, cancelling}
 }
 
 -- Stats refresh — reads the campaign from the email provider (Brevo;
