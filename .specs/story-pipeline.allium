@@ -440,6 +440,22 @@ invariant TranslationMatchesTheCurrentSpanish {
     forall t: write of English display fields: t.source_text = story.spanish_display_fields at write time
 }
 
+invariant EnglishQuoteComesFromTheEnglishSource {
+    -- B89, 2026-12-24. When the source is in English, the English quote is the
+    -- source's own words and not a translation of the Spanish one. The match is
+    -- found by code (lib/citaOriginal.ts), with no extra model call. In doubt
+    -- the translation stays: no sentence is similar enough, it is over the short
+    -- quote limit, it trips the lock on minors and victims, or it names someone
+    -- the published story does not name.
+    -- What a person said is only taken from inside quotation marks.
+    -- Stories translated before this rule keep their English quote.
+    forall story: Story where replaced_from_source(story.quote_en)
+        verbatim(story.quote_en, story.source_content)   -- pieces split by "she said" are joined
+        not is_article_sentence(story.quote_attribution)
+            implies inside_quotation_marks(story.quote_en, story.source_content)
+        length(story.quote_en) <= MAX_QUOTE_CHARS
+}
+
 rule RetryRecentTranslations {
     when: PublishStoriesJob ran
     -- Added 2026-11-23: Translate only ever saw the stories of its own run,

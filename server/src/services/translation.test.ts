@@ -326,6 +326,66 @@ describe('translateRecentUntranslated — rescate de las que quedaron sin inglé
   })
 })
 
+// B89, 24-dic-2026: con un medio en inglés, la cita salía traducida de vuelta
+// desde el español, entre comillas y con el nombre de la persona. Nombres y
+// lugares inventados.
+describe('translateStory — la cita en inglés sale del artículo original', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const RELLENO =
+    'The council of the valley met on Tuesday to talk about the road that was built in the hills. It was the first time ' +
+    'that the two sides sat at the same table, and the meeting went on for hours. The company has said that it will answer.'
+  const NOTICIA = {
+    ...STORY,
+    quote: 'El puerto es de las familias pescadoras y de nadie más.',
+    quoteAttribution: 'Lena Ostrand, vocera del valle',
+    sourceContent: `${RELLENO}\n“The harbour belongs to the fishing families and nobody else,” said Lena Ostrand.\n${RELLENO}`,
+  }
+  const VUELTA = { ...TRADUCIDA, quoteEn: 'The port is of the fishing families and of nobody else.' }
+
+  it('guarda las palabras de la persona y no la traducción, sin otra llamada al modelo', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(NOTICIA)
+    mockInvoke.mockResolvedValueOnce(VUELTA)
+
+    await translateStory('s1')
+
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
+    const data = mockPrisma.story.update.mock.calls[0][0].data
+    expect(data.quoteEn).toBe('The harbour belongs to the fishing families and nobody else.')
+    expect(data.summaryEn).toBe('English summary.')
+  })
+
+  it('pide a la base el artículo y la atribución, que son lo que decide', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(NOTICIA)
+    mockInvoke.mockResolvedValueOnce(VUELTA)
+
+    await translateStory('s1')
+
+    expect(mockPrisma.story.findUnique.mock.calls[0][0].select).toMatchObject({ sourceContent: true, quoteAttribution: true })
+  })
+
+  it('el artículo no se le manda al modelo: no gasta más', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce(NOTICIA)
+    mockInvoke.mockResolvedValueOnce(VUELTA)
+
+    await translateStory('s1')
+
+    expect(JSON.stringify(mockInvoke.mock.calls[0][0])).not.toContain('The harbour belongs')
+  })
+
+  it('con un medio en español queda la traducción', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce({
+      ...NOTICIA,
+      sourceContent: 'El consejo del valle se reunió el martes para hablar del camino que la empresa abrió en los cerros. '.repeat(5),
+    })
+    mockInvoke.mockResolvedValueOnce(VUELTA)
+
+    await translateStory('s1')
+
+    expect(mockPrisma.story.update.mock.calls[0][0].data.quoteEn).toBe(VUELTA.quoteEn)
+  })
+})
+
 // B64, 24-dic-2026: ocho noticias corregidas en español seguían con el error
 // publicado en inglés, porque nada rehacía la traducción.
 describe('translateStory — el español cambió mientras se traducía', () => {

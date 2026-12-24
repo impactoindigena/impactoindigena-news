@@ -6,6 +6,7 @@ import { getSmallLLM, rateLimitDelay } from './llm.js'
 import prisma from '../lib/prisma.js'
 import { truncateQuote } from '../lib/truncateQuote.js'
 import { fixCapitalizationOrNull, fixTitleCapitalizationOrNull } from '../lib/title-capitalization.js'
+import { citaDelOriginal, esFraseDelArticulo } from '../lib/citaOriginal.js'
 import { limpiarCampos } from '../lib/personasSensibles.js'
 
 const log = createLogger('translation')
@@ -114,6 +115,9 @@ export async function translateStory(storyId: string): Promise<void> {
       quote: true,
       marketingBlurb: true,
       relevanceSummary: true,
+      // Para que la cita en inglés salga del artículo y no de la traducción.
+      quoteAttribution: true,
+      sourceContent: true,
     },
   })
 
@@ -155,6 +159,16 @@ export async function translateStory(storyId: string): Promise<void> {
     throw new TranslationUnchangedError(storyId, copied)
   }
 
+  // Con un medio en inglés, la cita vuelve a las palabras que la persona dijo y
+  // no a su traducción de ida y vuelta (B89). Ver lib/citaOriginal.ts.
+  const delOriginal = citaDelOriginal(result.quoteEn, story.sourceContent, {
+    esFrase: esFraseDelArticulo(story.quoteAttribution),
+    publicado: [story.title, story.summary, story.quote, story.quoteAttribution, result.titleEn, result.summaryEn].join('\n'),
+  })
+  if (delOriginal) {
+    log.info({ storyId, parecido: Number(delOriginal.parecido.toFixed(2)) }, 'cita en inglés copiada del artículo original')
+  }
+
   // El traductor es otro modelo y puede volver a poner lo que el candado sacó
   // del español («Mapuche leader …»): el mismo candado de personas, en inglés.
   // Ver lib/personasSensibles.ts.
@@ -168,7 +182,7 @@ export async function translateStory(storyId: string): Promise<void> {
       titleEn: fixTitleCapitalizationOrNull(result.titleEn),
       titleLabelEn: fixCapitalizationOrNull(result.titleLabelEn),
       summaryEn: result.summaryEn || null,
-      quoteEn: truncateQuote(result.quoteEn),
+      quoteEn: truncateQuote(delOriginal?.cita ?? result.quoteEn),
       marketingBlurbEn: result.marketingBlurbEn || null,
       relevanceSummaryEn: result.relevanceSummaryEn || null,
     },
