@@ -179,18 +179,30 @@ export interface CampaignDelivery {
   sentDate: string | null
 }
 
+/**
+ * Suma un campo de `campaignStats`, que Brevo entrega como una LISTA: una
+ * entrada por cada lista de contactos de la campaña. Hasta el 24-dic-2026 se
+ * leía como un objeto y el panel mostraba cero entregas, aperturas y clics en
+ * todos los boletines, con los correos bien entregados (campañas 128 a 145,
+ * leídas ese día). `globalStats` no lo reemplaza: llega en cero.
+ */
+function sumOverLists(campaignStats: unknown, field: string): number {
+  if (!Array.isArray(campaignStats)) return 0
+  return campaignStats.reduce((total: number, list) => total + (Number(list?.[field]) || 0), 0)
+}
+
 export async function getCampaignDelivery(id: string): Promise<CampaignDelivery> {
   return withRetry(
     async () => {
       const { data } = await client.get(`/emailCampaigns/${id}`)
-      const stats = data.statistics?.campaignStats || {}
+      const stats = data.statistics?.campaignStats
       return {
         stats: {
-          delivered: stats.delivered || 0,
-          opened: stats.uniqueViews || 0,
-          clicked: stats.uniqueClicks || 0,
-          bounced: stats.hardBounces + stats.softBounces || 0,
-          complained: stats.unsubscriptions || 0,
+          delivered: sumOverLists(stats, 'delivered'),
+          opened: sumOverLists(stats, 'uniqueViews'),
+          clicked: sumOverLists(stats, 'uniqueClicks'),
+          bounced: sumOverLists(stats, 'hardBounces') + sumOverLists(stats, 'softBounces'),
+          complained: sumOverLists(stats, 'unsubscriptions'),
         },
         status: typeof data.status === 'string' ? data.status : null,
         sentDate: typeof data.sentDate === 'string' ? data.sentDate : null,

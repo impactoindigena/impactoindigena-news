@@ -85,18 +85,24 @@ describe('Brevo API client', () => {
   })
 
   describe('getCampaignStats', () => {
+    // La forma es la que devolvió Brevo el 24-dic-2026: una lista con una entrada
+    // por lista de contactos, y `globalStats` en cero. El doble anterior de esta
+    // prueba era un objeto, y por eso el defecto pasó en verde.
     it('returns campaign stats', async () => {
       mockAxiosInstance.get.mockResolvedValue({
         data: {
           statistics: {
-            campaignStats: {
+            globalStats: { sent: 0, delivered: 0 },
+            campaignStats: [{
+              listId: 2,
+              sent: 102,
               delivered: 100,
               uniqueViews: 50,
               uniqueClicks: 20,
               hardBounces: 1,
               softBounces: 1,
               unsubscriptions: 0,
-            },
+            }],
           },
         },
       })
@@ -105,13 +111,36 @@ describe('Brevo API client', () => {
       expect(result).toEqual({ delivered: 100, opened: 50, clicked: 20, bounced: 2, complained: 0 })
       expect(mockAxiosInstance.get).toHaveBeenCalledWith('/emailCampaigns/campaign-1')
     })
+
+    it('una campaña mandada a dos listas suma las dos', async () => {
+      mockAxiosInstance.get.mockResolvedValue({
+        data: {
+          statistics: {
+            campaignStats: [
+              { listId: 2, delivered: 12, uniqueViews: 6, uniqueClicks: 2, hardBounces: 0, softBounces: 1, unsubscriptions: 1 },
+              { listId: 5, delivered: 30, uniqueViews: 9, uniqueClicks: 1, hardBounces: 1, softBounces: 0 },
+            ],
+          },
+        },
+      })
+
+      await expect(getCampaignStats('campaign-2')).resolves.toEqual({ delivered: 42, opened: 15, clicked: 3, bounced: 2, complained: 1 })
+    })
+
+    it('sin cifras todavía, todo en cero y no NaN', async () => {
+      const cero = { delivered: 0, opened: 0, clicked: 0, bounced: 0, complained: 0 }
+      for (const statistics of [undefined, {}, { campaignStats: [] }, { campaignStats: [{ listId: 2 }] }]) {
+        mockAxiosInstance.get.mockResolvedValue({ data: { status: 'draft', statistics } })
+        await expect(getCampaignStats('campaign-3')).resolves.toEqual(cero)
+      }
+    })
   })
 
   // Referencia de Brevo (GET /emailCampaigns/{id}): `sentDate` solo viene con `status: "sent"`.
   describe('getCampaignDelivery', () => {
     it('trae el estado y la fecha de envío en la misma llamada', async () => {
       mockAxiosInstance.get.mockResolvedValue({
-        data: { status: 'sent', sentDate: '2026-10-26T09:00:12.000Z', statistics: { campaignStats: { delivered: 8 } } },
+        data: { status: 'sent', sentDate: '2026-10-26T09:00:12.000Z', statistics: { campaignStats: [{ listId: 2, delivered: 8 }] } },
       })
 
       const r = await getCampaignDelivery('campaign-1')
