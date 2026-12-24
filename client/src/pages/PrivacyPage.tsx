@@ -42,18 +42,20 @@ export default function PrivacyPage() {
       <div className="page-section">
         <div className="prose max-w-none">
           <p className="text-sm text-neutral-500 not-prose mb-6">
-            Versión 3.9 · vigente desde el 26 de noviembre de 2026.
+            Versión 3.10 · vigente desde el 24 de diciembre de 2026.
           </p>
           {/* Aviso del cambio sustancial (la política promete avisar «por los canales
-              del sitio»). Texto aprobado por el director el 26-nov-2026, fuente:
-              impactoindigena/docs/POLITICAS_SAO_PAULO_BORRADOR_2026-11-25.md, §5. */}
+              del sitio»). Cumple lo anunciado en la v3.9: cuando AWS abriera su
+              región en Chile, los datos volvían a Chile. */}
           <div className="not-prose mb-8 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-neutral-700">
             <strong className="text-neutral-900">Cambio en esta versión.</strong>{" "}
-            Desde el 26 de noviembre de 2026, el servidor y la base de datos de
-            Impacto Indígena News pasan de Microsoft Azure en Chile a Amazon Web
-            Services en São Paulo, Brasil. Es un traslado temporal: cuando Amazon
-            Web Services abra su región en Chile, los datos vuelven a Chile. No
-            cambia qué datos guardamos, para qué los usamos ni tus derechos.
+            Desde el 23 de diciembre de 2026, el servidor y la base de datos de
+            Impacto Indígena News vuelven a Chile: pasan de Amazon Web Services
+            en São Paulo, Brasil, a la región que esa empresa abrió en Chile. Es
+            el regreso que anunciamos cuando salieron, en noviembre de 2026. La
+            copia que queda en Brasil se borra a más tardar el 15 de enero de
+            2027. No cambia qué datos guardamos, para qué los usamos ni tus
+            derechos.
           </div>
 
           {/* 1. Responsable */}
@@ -210,7 +212,7 @@ export default function PrivacyPage() {
                 <tr className="border-b border-neutral-100">
                   <td className="align-top py-2 pr-4">Amazon Web Services</td>
                   <td className="align-top py-2 pr-4">Base de datos y servidor de la API</td>
-                  <td className="align-top py-2 pr-4">Brasil (región São Paulo), de forma temporal</td>
+                  <td className="align-top py-2 pr-4">Chile</td>
                   <td className="align-top py-2">Toda la base, incluidos correos de suscriptores</td>
                 </tr>
                 <tr className="border-b border-neutral-100">
@@ -262,11 +264,12 @@ export default function PrivacyPage() {
           {/* 7. Transferencias */}
           <h2 className="section-heading mt-10">Transferencias internacionales</h2>
           <p>
-            Desde el 26 de noviembre de 2026, tu registro de suscriptor y de
-            miembro se guarda en Brasil: la base de datos y el servidor de la API
-            están en Amazon Web Services, región São Paulo. Es un traslado
-            temporal mientras Amazon Web Services abre su región en Chile;
-            entonces volverán a Chile. Para llegar a ese servidor, lo que envías desde el sitio
+            Tu registro de suscriptor y de miembro se guarda en Chile: la base
+            de datos y el servidor de la API están en Amazon Web Services, en su
+            región de Chile. Entre el 26 de noviembre y el 23 de diciembre de
+            2026 estuvieron en Brasil, en la región São Paulo de la misma empresa;
+            la copia que queda ahí se borra a más tardar el 15 de enero de 2027.
+            Para llegar al servidor de la API, lo que envías desde el sitio
             (suscripción al boletín o a alertas, inicio de sesión, membresía a
             comunidades, comentarios, búsquedas, descarga o eliminación de tus
             datos), y lo que el servidor te devuelve, pasa por Cloudflare, una

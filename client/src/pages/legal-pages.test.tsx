@@ -241,6 +241,24 @@ describe('el proveedor de IA que procesa las noticias esta declarado', () => {
   })
 })
 
+describe('el lugar donde se guardan los datos es uno solo', () => {
+  it('la tabla, el aviso y Transferencias nombran el mismo país para la base y el servidor', () => {
+    // 23-dic-2026: la base y el servidor volvieron de AWS São Paulo a AWS Chile.
+    // Entre el 26-nov-2026 y ese día la Política dijo «Brasil, de forma temporal»
+    // en tres pasajes. Si el alojamiento cambia otra vez, cambian los tres, la
+    // versión y este test en el mismo commit.
+    renderPage(<PrivacyPage />)
+    const celda = screen.getAllByText('Amazon Web Services').find((n) => n.tagName === 'TD')
+    const fila = celda!.closest('tr')!
+    expect(fila.textContent).toMatch(/Base de datos y servidor de la API/)
+    expect(fila.children[2].textContent).toBe('Chile')
+    const texto = document.body.textContent ?? ''
+    expect(texto).toMatch(/registro de suscriptor y de miembro se guarda en Chile/)
+    expect(texto).toMatch(/la base de datos de Impacto Indígena News vuelven a Chile/)
+    expect(texto).not.toMatch(/se guarda en Brasil|traslado temporal|de forma temporal/)
+  })
+})
+
 describe('la tabla de encargados se puede recorrer con el teclado', () => {
   it('su contenedor con scroll horizontal es una región enfocable y con nombre', () => {
     // 13-dic-2026 (11A17). La tabla va dentro de un `overflow-x-auto`: en una
