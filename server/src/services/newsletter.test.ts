@@ -116,6 +116,31 @@ describe('generateHtmlContent', () => {
     expect(html).not.toMatch(/Voces Ind(&iacute;|í)genas/)
   })
 
+  // El boletín se arma y se envía en una sola corrida: un aviso a los lectores no se
+  // puede pegar a mano. El del 26-nov-2026 se planeó así y no salió en ninguna edición.
+  it('el aviso con fecha sale en el semanal de ese lunes, y no en el jueves anterior ni en el siguiente', async () => {
+    mockPrisma.newsletter.findUnique.mockResolvedValue({
+      ...baseNewsletter,
+      content: storyBlock({ issue: 'Territorio', title: 'Una nota', publisher: 'Medio', url: 'https://example.com/n', body: 'Texto.' }),
+    })
+    const armarEl = async (cuando: string) => {
+      vi.setSystemTime(new Date(cuando))
+      return generateHtmlContent('nl-1')
+    }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const semanal = await armarEl('2026-12-28T09:00:00Z')
+      expect(semanal.split('Tus datos están otra vez en Chile')).toHaveLength(2)
+      expect(semanal).toContain('href="https://impactoindigena.news/privacy"')
+      // Antes de las noticias: es un aviso sobre los datos del lector, no una nota al pie.
+      expect(semanal.indexOf('Tus datos están otra vez en Chile')).toBeLessThan(semanal.indexOf('Una nota'))
+      expect(await armarEl('2026-12-24T12:00:00Z')).not.toContain('<!-- Aviso del medio -->')
+      expect(await armarEl('2026-12-31T12:00:00Z')).not.toContain('<!-- Aviso del medio -->')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('el archivo de la foto existe en el sitio: JPEG cuadrado y liviano', async () => {
     const { readFileSync, statSync } = await import('node:fs')
     const { fileURLToPath } = await import('node:url')

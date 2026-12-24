@@ -16,6 +16,7 @@ import { textoParaCompartir } from '../lib/textoParaCompartir.js'
 import { publisherFromUrl } from '../lib/publisher.js'
 import { PREFIJO_AVISO_LARGO, fraseDelAviso } from '../lib/avisoClientes.js'
 import { avisoParaPublicar, lineaDeAvisoParaPublicar } from './avisoClientes.js'
+import { avisosVigentes } from '../lib/avisosBoletin.js'
 
 const log = createLogger('newsletter')
 
@@ -677,6 +678,23 @@ export async function generateHtmlContent(newsletterId: string): Promise<string>
             </td>
           </tr>`
 
+  // Avisos del medio a sus lectores (lib/avisosBoletin.ts), según el día en que se arma.
+  const avisosSection = avisosVigentes().map(a => `
+          <!-- Aviso del medio -->
+          <tr>
+            <td style="padding: 16px 32px 20px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 14px 18px;">
+                    <p style="margin: 0 0 6px; font-size: 14px; font-weight: 700; color: #1B3A2D;">${escapeHtml(a.titulo)}</p>
+                    <p style="margin: 0 0 8px; font-size: 14px; color: #374151; line-height: 1.6;">${escapeHtml(a.texto)}</p>
+                    <p style="margin: 0; font-size: 13px;"><a href="${escapeHtml(a.enlace.url)}" style="color: #2563eb; text-decoration: none;">${escapeHtml(a.enlace.texto)}</a></p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>`).join('')
+
   // Flash section (quick-scan bullets)
   const flashSection = flashStories.length > 0
     ? `
@@ -738,6 +756,7 @@ export async function generateHtmlContent(newsletterId: string): Promise<string>
           </tr>
 ${editorSection}
 ${introSection}
+${avisosSection}
 ${flashSection}
 
           <!-- Stories -->

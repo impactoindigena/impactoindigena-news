@@ -37,6 +37,7 @@ Template structure (as built by `generateHtmlContent` in `services/newsletter.ts
 - **Edition date** — uppercase. The newsletter title is **not** in the body, only in `<title>`
 - **Editor byline** — 40 px photo (`/images/editor-venancio.jpg`) and «Editor • date • N min de lectura»
 - **Intro** — editorial intro, only if present and not detected as English
+- **Notice** — a boxed notice to readers, only on the dates set in `lib/avisosBoletin.ts` (Chile time). It exists because the Thursday and Monday jobs create, build and send the edition in one run: there is no draft to paste a paragraph into. Use it when a substantive change to the Privacy Policy must reach subscribers
 - **Flash** — «Lo urgente de esta edición», only if the edition has flash stories
 - **Stories** — issue headers with colored dot, then per story: linked title, publisher favicon + name, the links «artículo original ↗» and «análisis de relevancia», body text or blockquote
 - **Support** — «Gratuito. Independiente. Sin publicidad.» and «Un programa de la Fundación KM.», no link (Ko-fi is gone, director 2-3 oct-2026)
