@@ -1,7 +1,7 @@
 import cron, { type ScheduledTask } from 'node-cron'
 import prisma from '../lib/prisma.js'
 import { createLogger } from '../lib/logger.js'
-import { notifyJobFailure, notifyChannelAlert } from '../lib/notify.js'
+import { notifyJobFailure, notifyChannelAlert, notifySpendAlert } from '../lib/notify.js'
 import { ChannelAlertError } from '../lib/channelAlert.js'
 import { JOB_HANDLERS } from './handlers.js'
 import { config } from '../config.js'
@@ -193,13 +193,14 @@ async function runJob(jobName: string, handler: () => Promise<void>): Promise<vo
     log.info({ jobName, llmCalls: ctx.usage.calls, inputTokens: ctx.usage.inputTokens, outputTokens: ctx.usage.outputTokens }, 'completed')
 
     await recordJobRunEvent(ctx, startedAt, true)
-    // Un job que gasta el doble de lo normal no puede quedar en verde: en
+    // Una corrida que gasta mucho más de lo normal no puede quedar en verde: en
     // octubre el costo se multiplicó por 26 con todos los jobs «completados».
+    // Pero tampoco se cayó: lleva su propio aviso, no el de un job fallido.
     const anomaly = await tokenAnomaly(ctx, startedAt)
     if (anomaly) {
       log.error({ jobName }, anomaly)
       await prisma.jobRun.update({ where: { jobName }, data: { lastError: anomaly } })
-      notifyJobFailure(jobName, anomaly).catch(() => {})
+      notifySpendAlert(jobName, anomaly).catch(() => {})
     }
   } catch (err) {
     let errorMsg = err instanceof Error ? err.message : String(err)

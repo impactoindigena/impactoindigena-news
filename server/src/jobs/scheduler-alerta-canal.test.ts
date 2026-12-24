@@ -9,7 +9,7 @@ const mockEvents = vi.hoisted(() => ({
   recordJobRunEvent: vi.fn(),
   tokenAnomaly: vi.fn(),
 }))
-const mockNotify = vi.hoisted(() => ({ notifyJobFailure: vi.fn(), notifyChannelAlert: vi.fn() }))
+const mockNotify = vi.hoisted(() => ({ notifyJobFailure: vi.fn(), notifyChannelAlert: vi.fn(), notifySpendAlert: vi.fn() }))
 
 vi.mock('../lib/prisma.js', () => ({ default: mockPrisma }))
 vi.mock('./handlers.js', () => ({ JOB_HANDLERS: {} }))

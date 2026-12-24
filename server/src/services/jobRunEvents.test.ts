@@ -57,16 +57,16 @@ describe('recordJobRunEvent (6B2 y 6B3)', () => {
   })
 })
 
-describe('tokenAnomaly (6B2): 2 veces la mediana de 7 dias', () => {
+describe('tokenAnomaly (6B2): 2 veces la mediana de 7 dias, desde dos millones de tokens', () => {
   beforeEach(() => vi.clearAllMocks())
   const historia = (totales: number[]) => totales.map(t => ({ inputTokens: t - 100, outputTokens: 100 }))
 
   it('compara contra la mediana de las corridas sanas del mismo job, sin contar la actual', async () => {
-    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1000, 1100, 900, 1000, 1050]))
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1_000_000, 1_100_000, 900_000, 1_000_000, 1_050_000]))
 
-    const msg = await tokenAnomaly(ctxCon({ input: 2000, output: 200 }), STARTED)
+    const msg = await tokenAnomaly(ctxCon({ input: 2_000_000, output: 200_000 }), STARTED)
 
-    expect(msg).toMatch(/preassess_stories: esta corrida gastó 2\.200 tokens, 2,2 veces la mediana de los últimos 7 días \(1\.000, 5 corridas\); el tope es 2 veces \(LLM_TOKENS_ANOMALY_FACTOR\)/)
+    expect(msg).toBe('preassess_stories: esta corrida gastó 2.200.000 tokens (unos US$0,30), 2,2 veces la mediana de los últimos 7 días (1.000.000, 5 corridas)')
     const where = mockPrisma.jobRunEvent.findMany.mock.calls[0][0].where
     expect(where).toMatchObject({ jobName: 'preassess_stories', ok: true, llmCalls: { gt: 0 } })
     expect(where.startedAt.lt).toEqual(STARTED)
@@ -74,15 +74,58 @@ describe('tokenAnomaly (6B2): 2 veces la mediana de 7 dias', () => {
   })
 
   it('justo el doble no alerta: el tope se cruza, no se toca', async () => {
-    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1000, 1000, 1000, 1000, 1000]))
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]))
 
-    await expect(tokenAnomaly(ctxCon({ input: 1900, output: 100 }), STARTED)).resolves.toBeNull()
+    await expect(tokenAnomaly(ctxCon({ input: 1_900_000, output: 100_000 }), STARTED)).resolves.toBeNull()
   })
 
   it('con menos de 5 corridas en la ventana no compara', async () => {
-    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([10, 10, 10, 10]))
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([10_000, 10_000, 10_000, 10_000]))
 
-    await expect(tokenAnomaly(ctxCon({ input: 99_999, output: 1 }), STARTED)).resolves.toBeNull()
+    await expect(tokenAnomaly(ctxCon({ input: 9_999_999, output: 1 }), STARTED)).resolves.toBeNull()
+    expect(mockPrisma.jobRunEvent.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  // 24-dic-2026. Con dos turnos al día, la selección del sitio habría llegado a
+  // 4 veces su mediana en una corrida normal: unos 45.000 tokens, menos de un centavo.
+  it('bajo el piso no avisa, por muchas veces que supere su mediana, y no consulta la historia', async () => {
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([11_000, 11_000, 11_000, 11_000, 11_000]))
+
+    await expect(tokenAnomaly(ctxCon({ input: 44_200, output: 949 }), STARTED)).resolves.toBeNull()
+    await expect(tokenAnomaly(ctxCon({ input: 1_999_000, output: 999 }), STARTED)).resolves.toBeNull()
+    expect(mockPrisma.jobRunEvent.findMany).not.toHaveBeenCalled()
+  })
+
+  it('desde el piso ya compara: un job chico que llega a los dos millones sí avisa', async () => {
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([20_000, 20_000, 20_000, 20_000, 20_000]))
+
+    await expect(tokenAnomaly(ctxCon({ input: 1_999_000, output: 1_000 }), STARTED))
+      .resolves.toMatch(/gastó 2\.000\.000 tokens \(unos US\$0,20\), 100 veces la mediana de los últimos 7 días \(20\.000, 5 corridas\)/)
+  })
+
+  it('dice cuántas noticias fueron, si el job las contó', async () => {
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]))
+    const ctx = ctxCon({ input: 2_000_000, output: 200_000 })
+    ctx.stories = 1_240
+
+    await expect(tokenAnomaly(ctx, STARTED)).resolves.toContain('gastó 2.200.000 tokens (unos US$0,30) en 1.240 noticias, 2,2 veces')
+  })
+
+  it('con un modelo sin precio verificado no inventa la plata', async () => {
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]))
+    const ctx = ctxCon({ input: 2_000_000, output: 200_000 })
+    ctx.byModel = { 'modelo-sin-precio': { ...ctx.usage } }
+
+    const msg = await tokenAnomaly(ctx, STARTED)
+    expect(msg).toContain('gastó 2.200.000 tokens, 2,2 veces')
+    expect(msg).not.toContain('US$')
+  })
+
+  it('pasar el piso no basta: una corrida grande dentro de su múltiplo no avisa', async () => {
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([1_500_000, 1_550_000, 1_520_000, 1_480_000, 1_530_000]))
+
+    await expect(tokenAnomaly(ctxCon({ input: 2_500_000, output: 100_000 }), STARTED)).resolves.toBeNull()
+    expect(mockPrisma.jobRunEvent.findMany).toHaveBeenCalledTimes(1)
   })
 
   it('una corrida sin llamadas al modelo no se compara', async () => {
@@ -91,17 +134,18 @@ describe('tokenAnomaly (6B2): 2 veces la mediana de 7 dias', () => {
   })
 
   it('con un numero par de corridas la mediana es el promedio de las dos del medio', async () => {
-    // 1000, 1000, 2000, 3000, 3000, 3000 → mediana 2500; 5100 > 2 × 2500
-    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([3000, 1000, 3000, 2000, 1000, 3000]))
+    // 1, 1, 2, 3, 3 y 3 millones → mediana 2,5 millones; 5,1 millones > 2 × 2,5 millones
+    mockPrisma.jobRunEvent.findMany.mockResolvedValue(historia([3_000_000, 1_000_000, 3_000_000, 2_000_000, 1_000_000, 3_000_000]))
 
-    await expect(tokenAnomaly(ctxCon({ input: 5000, output: 100 }), STARTED)).resolves.toMatch(/\(2\.500, 6 corridas\)/)
-    await expect(tokenAnomaly(ctxCon({ input: 4900, output: 100 }), STARTED)).resolves.toBeNull()
+    await expect(tokenAnomaly(ctxCon({ input: 5_000_000, output: 100_000 }), STARTED)).resolves.toMatch(/\(2\.500\.000, 6 corridas\)/)
+    await expect(tokenAnomaly(ctxCon({ input: 4_900_000, output: 100_000 }), STARTED)).resolves.toBeNull()
   })
 
   it('si la tabla no existe, no hay alerta ni caida', async () => {
     mockPrisma.jobRunEvent.findMany.mockRejectedValue(new Error('P2021'))
 
-    await expect(tokenAnomaly(ctxCon({ input: 1, output: 1 }), STARTED)).resolves.toBeNull()
+    await expect(tokenAnomaly(ctxCon({ input: 2_000_000, output: 1 }), STARTED)).resolves.toBeNull()
+    expect(mockPrisma.jobRunEvent.findMany).toHaveBeenCalledTimes(1)
   })
 })
 

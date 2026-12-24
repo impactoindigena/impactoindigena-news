@@ -35,7 +35,11 @@ export const config = {
      * Precios por millón de tokens (USD) con que se tasa cada corrida en
      * `job_run_events.cost_usd` (6B2). Solo entran precios verificados en una
      * fuente: un modelo que no está aquí deja el costo en null, no en cero.
-     * Haiku 5.5: página oficial de precios, leída el 21-nov-2026 (ver `anthropic`, arriba).
+     * Haiku 5.5: página oficial de precios, leída el 21-nov-2026 (ver `anthropic`, arriba)
+     * y de nuevo el 24-dic-2026, sin cambios. Es el precio de las peticiones de hasta
+     * 100.000 tokens de entrada. Sobre eso cuesta cinco veces más (0,50 y 2,50) y este
+     * cálculo NO lo sabe: quedaría corto. La que hay que mirar es la del boletín, que crece
+     * con las noticias candidatas: el 24-dic, con 75, usó 34.182 tokens en sus dos llamadas.
      * La caché no está: su precio no se verificó, y una corrida con tokens de
      * caché queda sin costo (`lib/runContext.ts`).
      */
@@ -433,6 +437,23 @@ export const config = {
      * llevó el costo de 1,35 a 35,6 USD/día (26 veces) sin que nada sonara.
      */
     tokensAnomalyFactor: parseFloat(process.env.LLM_TOKENS_ANOMALY_FACTOR || "2"),
+    /**
+     * Piso del aviso de gasto (24-dic-2026): una corrida que no llega a estos
+     * tokens (entrada + salida) no avisa, por muchas veces que supere su
+     * mediana. Sin piso, el múltiplo mide el azar de los jobs chicos. Es el
+     * mismo criterio de `queueGrowthMin`, más abajo.
+     * El valor sale de simular 33 días de noticias con los tokens de dos ciclos
+     * reales. Con dos turnos al día y sin piso habrían avisado 28 corridas
+     * normales. Con un millón, ninguna de esas, pero sí 29 de las 116 que
+     * juntan dos turnos porque uno se perdió. Con dos millones, ninguna, ni
+     * siquiera al perderse un día entero. Son entre US$0,25 y US$0,30 a precio de
+     * Haiku (`pricesPerMillionUsd`): si un job pasa a un modelo más caro, hay que
+     * bajarlo. A cambio, avisa un salto y no un alza lenta. La variable solo vale
+     * en cifras: `parseInt("2.000.000")` da 2 y apagaría el piso sin que nada lo diga.
+     */
+    tokensAnomalyMin: /^\d+$/.test(process.env.LLM_TOKENS_ANOMALY_MIN || "")
+      ? Number(process.env.LLM_TOKENS_ANOMALY_MIN)
+      : 2_000_000,
     tokensWindowDays: 7,
     /** Sin al menos estas corridas en la ventana no hay mediana que valga: no se compara. */
     tokensMinSample: 5,

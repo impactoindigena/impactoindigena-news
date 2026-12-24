@@ -1,5 +1,6 @@
 -- scheduler.allium
 -- Distilled from: server/src/jobs/scheduler.ts, server/src/services/job.ts,
+--                 server/src/services/jobRunEvents.ts, server/src/lib/notify.ts,
 --                 server/src/lib/taskRegistry.ts
 --
 -- Two scheduling systems:
@@ -19,6 +20,10 @@ use "./authentication.allium" as auth
 
 config {
     overdue_multiplier: Integer = 2
+    spend_factor: Decimal = 2                          -- times the job's own median
+    spend_floor: Integer = 2000000                     -- tokens, input + output
+    spend_window: Duration = 7.days
+    spend_min_sample: Integer = 5
     task_cleanup_interval: Duration = 1.minute
     task_completed_ttl: Duration = 10.minutes
     task_max_errors: Integer = 20
@@ -137,6 +142,53 @@ rule JobSucceeds {
 
     ensures: job.last_completed_at = now
     ensures: RunningJobSet.remove(job.job_name)
+}
+
+-- One record per run, successful or not: when it ran, whether it finished
+-- and what it spent on the model. It keeps no error text, on purpose: a
+-- history of error messages would pile up, with no retention period,
+-- whatever personal data a job put in its message.
+entity RunRecord {
+    job_name: String
+    started_at: Timestamp
+    ok: Boolean
+    llm_calls: Integer
+    tokens: Integer                                    -- input + output
+}
+
+-- A run that finished and spent far more than the job usually does is not a
+-- failure and is not announced as one. In October 2026 cost went 26-fold
+-- with every job "completed"; and by December the "job failed" notices had
+-- gone out on 70 of 87 days and were no longer read.
+--
+-- Invariants:
+--   * Only a successful run that called the model is compared, and only
+--     against the same job's successful runs with model calls inside
+--     spend_window, when there are at least spend_min_sample of them.
+--   * It is abnormal when it spent more than spend_factor times their median
+--     AND reached spend_floor. Below the floor the multiple only measures the
+--     chance of small jobs: a run of 45,000 tokens can be four times its
+--     median on an ordinary day.
+--   * The job stays completed. last_error carries the message, so the run
+--     does not show green.
+--   * It is not a spending cap: a rise that stays becomes the usual within
+--     spend_window, and the notice stops while the spend is still high.
+--   * The notice says spend, never failure. At most one a day per job,
+--     counted apart: it neither uses up the job's failure notice nor is
+--     silenced by it.
+rule JobSpendsAbnormally {
+    when: JobHandlerCompletes(job)
+    let run = RunRecord.created(job_name: job.job_name, ok: true)
+    let usual = RunRecords where job_name = job.job_name and ok and llm_calls > 0
+        and started_at >= run.started_at - config.spend_window
+        and started_at < run.started_at
+    requires: run.llm_calls > 0
+    requires: run.tokens >= config.spend_floor
+    requires: usual.count >= config.spend_min_sample
+    requires: run.tokens > config.spend_factor * median(usual.tokens)
+
+    ensures: job.last_error = spend_message(run, usual)
+    ensures: NotifySpendAlert(job.job_name, spend_message(run, usual))
 }
 
 rule JobFails {

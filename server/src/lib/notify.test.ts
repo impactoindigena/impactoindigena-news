@@ -16,7 +16,7 @@ const mockConfig = {
 }
 vi.mock('../config.js', () => ({ config: mockConfig }))
 
-const { notifyJobFailure, notifyChannelAlert, notifyIncompleteInstagramPost } = await import('./notify.js')
+const { notifyJobFailure, notifyChannelAlert, notifySpendAlert, notifyIncompleteInstagramPost } = await import('./notify.js')
 const { ChannelAlertError } = await import('./channelAlert.js')
 
 describe('notifyJobFailure — webhook', () => {
@@ -364,6 +364,165 @@ describe('notifyChannelAlert — aviso de que un canal no puede publicar', () =>
       expect.objectContaining({
         jobName: 'instagram_update_metrics',
         error: 'Meta rechazó el token. Para reponerlo: generar uno nuevo.',
+      }),
+      { timeout: 5000, maxContentLength: 1 * 1024 * 1024 },
+    )
+  })
+})
+
+// C85, 24-dic-2026. Una corrida que termina bien y gasta más de lo normal salía como
+// «Job falló: <job>»: el asunto de un job caído para un job que no se cayó, y en
+// la misma cuenta de correos que las caídas de verdad.
+describe('notifySpendAlert — aviso de que una corrida gastó más IA de lo normal', () => {
+  const GASTO = 'preassess_stories: esta corrida gastó 2.200.000 tokens (unos US$0,30) en 1.240 noticias, 2,2 veces la mediana de los últimos 7 días (1.000.000, 5 corridas)'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    delete process.env.WEBHOOK_URL
+    mockConfig.alerts.failureEmail = 'alertas@test.cl'
+    mockConfig.alerts.throttleHours = 6
+    mockSendTransactional.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    delete process.env.WEBHOOK_URL
+  })
+
+  it('el asunto dice que es gasto y de qué job, no que un job falló', async () => {
+    await notifySpendAlert('gasto_asunto_job', GASTO)
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+    const arg = mockSendTransactional.mock.calls[0][0]
+    expect(arg.to).toBe('alertas@test.cl')
+    expect(arg.subject).toBe('🟠 Gasto de IA sobre lo normal: gasto_asunto_job — Impacto Indígena News')
+    expect(arg.subject).not.toContain('falló')
+  })
+
+  it('el cuerpo trae las cifras y dice que el job terminó y que no es una caída', async () => {
+    await notifySpendAlert('gasto_cuerpo_job', GASTO)
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('gastó 2.200.000 tokens (unos US$0,30) en 1.240 noticias')
+    // El aviso calla a los cuatro días aunque el gasto siga alto, y hay que decirlo.
+    expect(body).toContain('a los cuatro días')
+    expect(body).toContain('terminó sin errores')
+    expect(body).toContain('No es una caída')
+    expect(body).not.toContain('Falló un job programado')
+  })
+
+  // Los jobs que pueden llegar al piso corren cada 12 o 24 horas: con el tope de
+  // 6 horas de las caídas, un alza que se queda mandaba siete correos por job.
+  it('un solo correo de gasto al día por job, aunque corra dos veces', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-27T09:00:00.000Z')) // 6:00 en Chile
+      await notifySpendAlert('gasto_tope_job', GASTO)
+      vi.setSystemTime(new Date('2026-12-27T21:00:00.000Z')) // 18:00 del mismo día
+      await notifySpendAlert('gasto_tope_job', GASTO)
+
+      expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // Un tope que nunca vuelve a abrir callaría el aviso para siempre y las pruebas
+  // de arriba seguirían en verde.
+  it('al día siguiente vuelve a avisar, aunque no hayan pasado 24 horas', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-27T09:00:20.000Z'))
+      await notifySpendAlert('gasto_reabre_job', GASTO)
+      vi.setSystemTime(new Date('2026-12-28T09:00:05.000Z'))
+      await notifySpendAlert('gasto_reabre_job', GASTO)
+
+      expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('recorta un mensaje larguísimo', async () => {
+    await notifySpendAlert('gasto_largo_job', 'x'.repeat(1500))
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain(`${'x'.repeat(1000)}…`)
+    expect(body).not.toContain('x'.repeat(1001))
+  })
+
+  it('no se come el aviso de una caída real del mismo job', async () => {
+    await notifySpendAlert('gasto_y_caida_job', GASTO)
+    await notifyJobFailure('gasto_y_caida_job', 'se cayó la base')
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    expect(mockSendTransactional.mock.calls[1][0].subject).toContain('Job falló: gasto_y_caida_job')
+  })
+
+  it('una caída reciente del mismo job tampoco se come el aviso de gasto', async () => {
+    await notifyJobFailure('caida_y_gasto_job', 'se cayó la base')
+    await notifySpendAlert('caida_y_gasto_job', GASTO)
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+    expect(mockSendTransactional.mock.calls[1][0].subject).toContain('Gasto de IA sobre lo normal')
+  })
+
+  it('si el envío falla no gasta el cupo: el aviso siguiente lo reintenta', async () => {
+    mockSendTransactional.mockRejectedValueOnce(new Error('brevo down'))
+
+    await notifySpendAlert('gasto_reintento_job', GASTO)
+    await notifySpendAlert('gasto_reintento_job', GASTO)
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(2)
+  })
+
+  it('dos avisos a la vez del mismo job mandan un solo correo', async () => {
+    let release: () => void = () => {}
+    mockSendTransactional.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve }),
+    )
+
+    const first = notifySpendAlert('gasto_simultaneo_job', GASTO)
+    const second = notifySpendAlert('gasto_simultaneo_job', GASTO)
+    release()
+    await Promise.all([first, second])
+
+    expect(mockSendTransactional).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin casilla configurada no manda nada, y no revienta', async () => {
+    mockConfig.alerts.failureEmail = ''
+
+    await expect(notifySpendAlert('gasto_sin_casilla_job', GASTO)).resolves.toBeUndefined()
+    expect(mockSendTransactional).not.toHaveBeenCalled()
+  })
+
+  it('no revienta si el envío falla', async () => {
+    mockSendTransactional.mockRejectedValue(new Error('brevo down'))
+
+    await expect(notifySpendAlert('gasto_error_job', GASTO)).resolves.toBeUndefined()
+  })
+
+  it('escapa el HTML del mensaje', async () => {
+    await notifySpendAlert('gasto_escape_job', '<script>alert(1)</script>')
+
+    const { body } = mockSendTransactional.mock.calls[0][0]
+    expect(body).toContain('&lt;script&gt;')
+    expect(body).not.toContain('<script>alert(1)</script>')
+  })
+
+  it('por el webhook, cuando hay uno, tampoco dice que falló', async () => {
+    process.env.WEBHOOK_URL = 'https://hooks.example.com/webhook'
+    mockAxiosPost.mockResolvedValue({ status: 200 })
+
+    await notifySpendAlert('gasto_webhook_job', GASTO)
+
+    expect(mockAxiosPost).toHaveBeenCalledWith(
+      'https://hooks.example.com/webhook',
+      expect.objectContaining({
+        content: `Job **gasto_webhook_job** spent more than usual: ${GASTO}`,
+        text: `Job "gasto_webhook_job" spent more than usual: ${GASTO}`,
+        jobName: 'gasto_webhook_job',
+        error: GASTO,
       }),
       { timeout: 5000, maxContentLength: 1 * 1024 * 1024 },
     )

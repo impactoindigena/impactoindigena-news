@@ -49,12 +49,16 @@ export async function recordJobRunEvent(ctx: RunContext, startedAt: Date, ok: bo
 /**
  * 6B2: si la corrida gastó más tokens (entrada + salida) que
  * `tokensAnomalyFactor` veces la mediana de las corridas sanas del mismo job en
- * los últimos `tokensWindowDays`, devuelve el mensaje de alerta. Si no, o si no
- * hay historia suficiente, null.
+ * los últimos `tokensWindowDays`, devuelve el mensaje de alerta. Si no, si la
+ * corrida no llega al piso `tokensAnomalyMin` o si no hay historia suficiente,
+ * null.
  */
 export async function tokenAnomaly(ctx: RunContext, startedAt: Date): Promise<string | null> {
   if (ctx.usage.calls === 0) return null
-  const { tokensAnomalyFactor: factor, tokensWindowDays: days, tokensMinSample: minSample } = config.runMetrics
+  const { tokensAnomalyFactor: factor, tokensAnomalyMin: floor, tokensWindowDays: days, tokensMinSample: minSample } = config.runMetrics
+  const total = ctx.usage.inputTokens + ctx.usage.outputTokens
+  // Bajo el piso no hay aviso que dar, así que tampoco se consulta la historia.
+  if (total < floor) return null
   let rows: { inputTokens: number; outputTokens: number }[]
   try {
     rows = await prisma.jobRunEvent.findMany({
@@ -73,13 +77,16 @@ export async function tokenAnomaly(ctx: RunContext, startedAt: Date): Promise<st
   if (rows.length < minSample) return null
 
   const med = median(rows.map(r => r.inputTokens + r.outputTokens))
-  const total = ctx.usage.inputTokens + ctx.usage.outputTokens
   if (med <= 0 || total <= factor * med) return null
 
+  // El mensaje llega por correo a quien no lee tokens: lleva la plata, si el
+  // modelo tiene precio, y las noticias, si el job las contó.
+  const cost = runCostUsd(ctx.byModel, config.llm.pricesPerMillionUsd)
   return (
-    `${ctx.jobName}: esta corrida gastó ${miles(total)} tokens, ${decimal(total / med)} veces la mediana ` +
-    `de los últimos ${days} días (${miles(med)}, ${rows.length} corridas); ` +
-    `el tope es ${decimal(factor)} veces (LLM_TOKENS_ANOMALY_FACTOR)`
+    `${ctx.jobName}: esta corrida gastó ${miles(total)} tokens` +
+    (cost === null ? '' : ` (unos US$${cost.toFixed(2).replace('.', ',')})`) +
+    (ctx.stories === null ? '' : ` en ${miles(ctx.stories)} noticias`) +
+    `, ${decimal(total / med)} veces la mediana de los últimos ${days} días (${miles(med)}, ${rows.length} corridas)`
   )
 }
 

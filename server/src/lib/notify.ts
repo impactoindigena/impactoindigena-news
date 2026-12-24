@@ -11,6 +11,12 @@ const log = createLogger('notify')
 // inbox — the Azure 401 outage failed thousands of times over 4 days.
 const lastEmailAt = new Map<string, number>()
 
+// Avisos de gasto: a lo más uno al día por job, en cuenta aparte. Con la misma
+// cuenta de las caídas, un aviso de gasto dejaría sin correo a una caída real del
+// mismo job, y al revés. Y va por día, como el de canal: los jobs que pueden llegar
+// al piso corren cada 12 o 24 horas, y la ventana de 6 no frenaría ninguno.
+const lastSpendAlertDay = new Map<string, string>()
+
 // Avisos de canal: a lo más uno al día por canal y tipo, lo detecte el job que
 // lo detecte. Guarda el día del último correo y no una ventana de horas, porque
 // una ventana igual al intervalo del cron deja pasar un aviso o no según
@@ -46,14 +52,27 @@ export async function notifyChannelAlert(jobName: string, alert: ChannelAlertErr
   ])
 }
 
-async function sendWebhook(jobName: string, error: string): Promise<void> {
+/**
+ * Aviso de que una corrida terminó bien y gastó más IA que de costumbre (6B2).
+ * No es una caída y el correo lo dice desde el asunto: como «Job falló: <job>»
+ * llegaba igual que los avisos que ya nadie abría, y además era falso. Mismos
+ * destinos que `notifyJobFailure`, con su propio tope.
+ */
+export async function notifySpendAlert(jobName: string, message: string): Promise<void> {
+  await Promise.allSettled([
+    sendWebhook(jobName, message, 'spent more than usual'),
+    sendSpendEmail(jobName, message),
+  ])
+}
+
+async function sendWebhook(jobName: string, error: string, what = 'failed'): Promise<void> {
   const url = process.env.WEBHOOK_URL
   if (!url) return
 
   try {
     await axios.post(url, {
-      content: `Job **${jobName}** failed: ${error}`,
-      text: `Job "${jobName}" failed: ${error}`,
+      content: `Job **${jobName}** ${what}: ${error}`,
+      text: `Job "${jobName}" ${what}: ${error}`,
       jobName,
       error,
       timestamp: new Date().toISOString(),
@@ -117,6 +136,57 @@ async function sendEmailAlert(jobName: string, error: string): Promise<void> {
     // Nada salio: devolver el cupo para que el proximo fallo del job reintente.
     lastEmailAt.delete(jobName)
     log.error({ err, jobName }, 'failed to send job failure email: the alert did NOT go out, the next failure will retry')
+  }
+}
+
+async function sendSpendEmail(jobName: string, message: string): Promise<void> {
+  const to = config.alerts.failureEmail
+  if (!to) {
+    log.error({ jobName, message }, 'ALERT_EMAIL no esta configurada: el aviso de gasto NO se envio a nadie')
+    return
+  }
+
+  const today = SCHEDULER_DAY.format(new Date())
+  if (lastSpendAlertDay.get(jobName) === today) {
+    log.info({ jobName }, 'spend alert already sent today')
+    return
+  }
+  // Igual que en el aviso de caída: el cupo se reserva antes de esperar a Brevo
+  // y se devuelve si el envío falla.
+  lastSpendAlertDay.set(jobName, today)
+
+  const safeMessage = message.length > 1000 ? `${message.slice(0, 1000)}…` : message
+  const timestamp = new Date().toISOString()
+
+  try {
+    await sendTransactional({
+      to,
+      subject: `🟠 Gasto de IA sobre lo normal: ${jobName} — Impacto Indígena News`,
+      body: `
+        <div style="font-family: -apple-system, system-ui, sans-serif; max-width: 560px;">
+          <h2 style="color: #C8473A; margin: 0 0 8px;">Una tarea gastó más IA que de costumbre</h2>
+          <p style="color: #1C1917; font-size: 15px; margin: 0 0 16px;">
+            La tarea <strong>${escapeHtml(jobName)}</strong> terminó sin errores, pero gastó mucha más IA
+            que en sus corridas anteriores. No es una caída.
+          </p>
+          <table style="font-size: 14px; color: #44403C; border-collapse: collapse;">
+            <tr><td style="padding: 4px 12px 4px 0; color: #78716C;">Tarea</td><td><code>${escapeHtml(jobName)}</code></td></tr>
+            <tr><td style="padding: 4px 12px 4px 0; color: #78716C; vertical-align: top;">Detalle</td><td>${escapeHtml(safeMessage)}</td></tr>
+            <tr><td style="padding: 4px 12px 4px 0; color: #78716C;">Hora (UTC)</td><td>${timestamp}</td></tr>
+          </table>
+          <p style="color: #78716C; font-size: 13px; margin: 16px 0 0;">
+            Puede ser un día con muchas más noticias, o una corrida que juntó el trabajo de otra que no
+            salió. Si llega dos días seguidos, hay que revisarlo. Que deje de llegar no prueba que el
+            gasto bajó: a los cuatro días, uno alto pasa a contar como normal. Llega a lo más un aviso
+            de gasto al día por tarea.
+          </p>
+        </div>
+      `.trim(),
+    })
+    log.info({ jobName }, 'spend alert email sent')
+  } catch (err) {
+    lastSpendAlertDay.delete(jobName)
+    log.error({ err, jobName }, 'failed to send spend alert email: the alert did NOT go out, the next one will retry')
   }
 }
 
