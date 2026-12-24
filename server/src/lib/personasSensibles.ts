@@ -53,7 +53,7 @@ export interface Limpieza {
  * 6-nov-2026 y no están en `PUEBLOS`. Sin palabras corrientes: quedan fuera
  * «mayo» (el mes), «san» y «awá».
  */
-const PUEBLOS_EXTRA = [
+export const PUEBLOS_EXTRA = [
   'cabecar', 'harakmbut', 'wiradjuri', 'kiowa', 'molbog', 'dayak', 'nomatsigenga', 'nomndaa', 'amuzgo',
   'kanamari', 'triqui', 'kaiowa', 'yoreme', 'achuar', 'waorani', 'mixe', 'chatino', 'tojolabal', 'kaqchikel',
   'cherokee', 'apache', 'mescalero', 'dakota', 'hopi', 'yupik',

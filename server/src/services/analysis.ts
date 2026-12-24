@@ -24,6 +24,7 @@ import { fixCapitalizationOrNull, fixTitleCapitalizationOrNull } from '../lib/ti
 import { parseLlmPublicationDate, stripImpossibleHistoricalYearOrNull, yearsAfter } from '../lib/future-year.js'
 import { detectarClasificacionSospechosa } from '../lib/clasificacion-guardarrail.js'
 import { limpiarCampos } from '../lib/personasSensibles.js'
+import { frenarIndigenaSinRespaldo } from '../lib/respaldoIndigena.js'
 import { textoParaCompartir } from '../lib/textoParaCompartir.js'
 import { preRatingWithLocalBonus, relevanceWithLocalBonus, localBonusCalculationLine } from '../lib/local-media-bonus.js'
 
@@ -459,13 +460,32 @@ export async function assessStory(storyId: string): Promise<void> {
   // presenta así, y sin el nombre de un menor o una víctima. Antes del
   // embedding, para que el vector se calcule sobre lo que se publica. El log
   // lleva solo campos y tipos, nunca el texto. Ver lib/personasSensibles.ts.
-  const { registro: analysisData, resumen: candadoDePersonas } = limpiarCampos(analysisDataSinCandado, {
+  const { registro: analysisSinFreno, resumen: candadoDePersonas } = limpiarCampos(analysisDataSinCandado, {
     texto: ['title', 'summary', 'marketingBlurb', 'relevanceSummary'],
     citas: ['quote'],
     atribuciones: ['quoteAttribution'],
   })
   if (candadoDePersonas.hubo) {
     log.warn({ storyId, campos: candadoDePersonas.campos }, 'candado de personas: texto editado antes de guardar')
+  }
+
+  // Freno de «indígena» (B65, 24-dic-2026): si el título o el resumen lo dicen y
+  // el original no lo respalda, la noticia queda bajo el mínimo de selección y no
+  // se publica sola; si lo dice un texto secundario, se quita. Va después del bono
+  // local, que no puede rescatarla. Ver lib/respaldoIndigena.ts.
+  const freno = frenarIndigenaSinRespaldo(
+    analysisSinFreno,
+    `${story.sourceTitle}\n${story.sourceContent}`,
+    config.selection.relevanceMin - 1,
+  )
+  const analysisData = freno.registro
+  if (freno.frenadaPor.length > 0 || freno.quitados.length > 0) {
+    log.warn(
+      { storyId, frenadaPor: freno.frenadaPor, quitados: freno.quitados },
+      freno.frenadaPor.length > 0
+        ? 'freno «indígena»: el original no lo respalda, la noticia no se publica sola'
+        : 'freno «indígena»: se quitó un texto secundario sin respaldo en el original',
+    )
   }
 
   // Lo que el guardarrail no toca —un año futuro con verbo en futuro, o una

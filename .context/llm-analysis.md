@@ -125,6 +125,19 @@ Safeguards 2 and 3 of the legitimate-interest assessment (EILE v1.2, §7), adopt
 - **Measured** with `npx tsx src/scripts/medir-personas-sensibles.ts` (simulation, reads the public API or `--archivo`): on the 500 latest it changes 41 stories, all labels on persons. Known false positive: «gerente indígena de Antioquia» (an office). Known misses: a people not in the list stays («candidata Arawak»). The first version accepted any lowercase word as a role and touched «defensa indígena Ngäbe-Buglé»; the closed role list fixed it, and those cases are now negative tests.
 - **What it cannot do:** know whether the source shows the person presenting themselves that way. It prefers not to attribute, which is the bias the EILE asks for.
 
+## «Indígena» Needs Support in the Source (2026-12-24)
+
+**Spec:** `IndigenousOnlyWithSourceSupport` (story-pipeline.allium). **Code:** `lib/respaldoIndigena.ts`, called in `assessStory` after the local media bonus and the person rules, before the embedding.
+
+The model added «indígena» on its own: «familias indígenas» where the outlet said «familias campesinas», «equipos indígenas» for the rugby teams of Samoa and Fiji. The carousel and the story body already had this lock; the title and the summary did not.
+
+- **In the face** (label, title, summary): relevance is capped at `selection.relevanceMin - 1`. It is the prompt's REGLA_FUNDAMENTAL enforced in code. Nothing is deleted or rewritten.
+- **In secondary text** (blurb, relevance summary, one reason): that text is removed. The site already falls back to the summary.
+- **Support is wider than in the carousel** (`storyCarouselGuards.ts`, which stays stricter on purpose: it asks for the outlet's own words). It accepts «tribe», «adivasi», «Alaska Native», «comunidad nativa» and broken accents (`ind\uFFFDgenas`). A people outside `PUEBLOS` counts only when the article names the group («Chepang community»), never as a surname.
+- **Measured** on the 1,000 latest published stories (2026-12-24): 15 capped, 17 lose a secondary text, 24 could not be compared because the outlet did not serve the article. The 15 were read against their source: none had support. The carousel lock as it was would have added 12 false alarms.
+- **What it cannot do:** see a source that says «indígena» about someone else, or a wrong people name (it only looks at the generic word). It does not run in `rescoreStory` or on what a person writes in the panel.
+- **Logged without text:** `freno «indígena»: …` with the story id and the fields.
+
 ## Shared Batch Classification
 
 Both pre-assessment and reclassification use `runBatchClassification()` in `analysis.ts` — a generic helper that handles DB fetching, issue slug resolution, batching, semaphore-gated concurrent LLM calls, progress reporting, and DB transaction writes. Callers provide the LLM instance, schema, prompt builder, and an update function that determines which fields to write per story. The `fallbackToFeedIssue` option controls whether stories omitted from the LLM response get their `issueId` overwritten to the feed default (enabled for pre-assessment, disabled for reclassification to preserve existing assignments).

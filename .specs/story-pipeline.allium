@@ -189,6 +189,8 @@ rule Assess {
     ensures: story.summary = LLM.generate_summary(story)
     ensures: story.relevance = with_local_bonus(LLM.rate(story), story.feed.is_local, config.local_media_full_min)
     -- El origen local de la fuente nunca resta: el prompt lo prohíbe y el código suma el bono.
+    -- After the bonus, a story whose face says "indígena" without support in the
+    -- source is capped below selection.relevance_min: see IndigenousOnlyWithSourceSupport.
     -- Never presents the search feed as the outlet: an opening "Google News
     -- informa que" is removed, and null is saved when the sentence would break.
     -- Never carries the rating: a closing "Relevancia moderada: ..." or
@@ -512,6 +514,30 @@ invariant EthnicityOnlyFromWithin {
         forall field in [story.title, story.summary, story.relevance_summary, story.marketing_blurb]
             not ethnic_label_glued_to_person_name(field)
         not ethnic_label_in_attribution_without_organization(story.quote_attribution)
+}
+
+invariant IndigenousOnlyWithSourceSupport {
+    -- B65, 2026-12-24. A story does not say "indígena" when its source does not
+    -- support it. Support is the word itself, a people the site knows, or the
+    -- outlet's own wording ("tribe", "adivasi", "comunidad nativa"), searched in
+    -- the source title and the FULL source text, not the part the model read.
+    -- A surname is never support. Enforced at assessment (lib/respaldoIndigena.ts):
+    --   - in the face (label, title, summary): relevance is capped at
+    --     selection.relevance_min - 1, so the story is rejected at selection and is
+    --     never published by a job. The text is kept and the calculation says why;
+    --     a person can correct it and publish it by hand.
+    --   - in secondary text (blurb, relevance summary, reasons): that text is
+    --     removed and the story continues.
+    -- It compares two texts; it never decides who is Indigenous. It does not read
+    -- the quote, and it does not see a source that says "indígena" about someone else.
+    -- What a person writes in the admin panel is not checked. Stories assessed
+    -- before this rule keep their text.
+    forall story: Story where assessed_by_model(story)
+        forall field in [story.title_label, story.title, story.summary]
+            says_indigenous_without_support(field, story.source_title, story.source_content)
+                implies story.relevance < config.selection.relevance_min
+        forall field in [story.marketing_blurb, story.relevance_summary, story.relevance_reasons]
+            not says_indigenous_without_support(field, story.source_title, story.source_content)
 }
 
 invariant MinorsAndVictimsByRole {

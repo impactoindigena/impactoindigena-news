@@ -48,6 +48,7 @@ vi.mock('./dedup.js', () => ({
   detectAndCluster: mockDetectAndCluster,
 }))
 
+const { config } = await import('../config.js')
 const { preAssessStories, reclassifyStories, assessStory, selectStories, rescoreStory } = await import('./analysis.js')
 
 function storyWithRelations(overrides: Record<string, any> = {}) {
@@ -510,6 +511,92 @@ describe('assessStory', () => {
     })
   })
 
+  describe('freno de «indígena» sin respaldo en el original (B65, 24-dic-2026)', () => {
+    // Textos con la forma de los casos reales y lugares inventados: el repositorio es público.
+    async function evaluar(
+      original: { sourceTitle?: string; sourceContent: string },
+      respuesta: Record<string, unknown> = {},
+      isLocal = false,
+    ) {
+      mockPrisma.story.findUnique.mockResolvedValue({
+        ...storyWithRelations({ id: 'story-1', sourceTitle: 'Restauran un humedal', ...original }),
+        feed: { ...sampleFeed(), isLocal, issue: sampleIssue() },
+      })
+      mockPrisma.story.update.mockResolvedValue({})
+      mockGenerateEmbeddingForContent.mockResolvedValue({ embedding: [0.1], hash: 'h' })
+      mockSaveEmbeddingTx.mockResolvedValue(undefined)
+      mockGetMediumLLM.mockReturnValue({
+        withStructuredOutput: () => ({
+          invoke: vi.fn().mockResolvedValue({
+            publicationDate: '2026-12-22 00:00:00', quote: 'Cita', quoteAttribution: 'Artículo original',
+            summary: 'Cincuenta familias restauraron el humedal.', factors: ['**Escala:** cincuenta familias'],
+            limitingFactors: ['No menciona pueblos indígenas'], relevanceCalculation: ['**Base:** 7'], relevanceRating: 7,
+            relevanceSummary: 'Recupera un humedal.', titleLabel: 'Restauración',
+            relevanceTitle: 'Familias restauran un humedal', marketingBlurb: 'Familias restauran un humedal.',
+            ...respuesta,
+          }),
+        }),
+      })
+      await assessStory('story-1')
+      return mockPrisma.story.update.mock.calls.at(-1)![0].data
+    }
+    const SIN = { sourceContent: 'Cincuenta familias campesinas restauraron el humedal.' }
+    const TITULO = { relevanceTitle: 'Familias indígenas restauran un humedal' }
+
+    it('el título lo dice y el original no: queda bajo el mínimo de selección y el cálculo lo explica', async () => {
+      const data = await evaluar(SIN, TITULO)
+      expect(data.relevance).toBeLessThan(config.selection.relevanceMin)
+      expect(data.relevanceCalculation).toMatch(/^\*\*Base:\*\* 7\n\*\*Freno «indígena»:\*\*/)
+      expect(data.title).toBe('Familias indígenas restauran un humedal')
+      expect(data.status).toBe('analyzed')
+    })
+
+    it('el bono de medio local no la rescata', async () => {
+      const data = await evaluar(SIN, TITULO, true)
+      expect(data.relevance).toBeLessThan(config.selection.relevanceMin)
+    })
+
+    it('el respaldo se busca en el artículo completo, no solo en lo que leyó el modelo', async () => {
+      const largo = 'El humedal se recupera. '.repeat(400)
+      expect(largo.length).toBeGreaterThan(config.assess.contentMaxLength)
+      const data = await evaluar({ sourceContent: `${largo}Lo hicieron familias indígenas.` }, TITULO)
+      expect(data.relevance).toBe(7)
+    })
+
+    it('también vale el titular del medio', async () => {
+      const data = await evaluar({ ...SIN, sourceTitle: 'Familias indígenas restauran un humedal' }, TITULO)
+      expect(data.relevance).toBe(7)
+      expect(data.relevanceCalculation).toBe('**Base:** 7')
+    })
+
+    it('si solo lo dicen los textos secundarios, se quitan y la noticia sigue', async () => {
+      const data = await evaluar(SIN, {
+        marketingBlurb: 'Una comunidad indígena restaura un humedal.',
+        relevanceSummary: 'Muestra gestión indígena.',
+        factors: ['**Escala:** cincuenta familias', '**Liderazgo indígena:** lo hace la comunidad'],
+      })
+      expect(data.relevance).toBe(7)
+      expect(data.marketingBlurb).toBeNull()
+      expect(data.relevanceSummary).toBeNull()
+      expect(data.relevanceReasons).toBe('**Escala:** cincuenta familias')
+      expect(data.antifactors).toBe('No menciona pueblos indígenas')
+    })
+
+    it('el registro dice qué campos fueron y nunca copia el texto', async () => {
+      logSpy.warn.mockClear()
+      await evaluar(SIN, { ...TITULO, relevanceSummary: 'Muestra gestión indígena.' })
+      const avisos = logSpy.warn.mock.calls.filter(([, mensaje]) => String(mensaje).startsWith('freno «indígena»'))
+      expect(avisos).toHaveLength(1)
+      expect(avisos[0][0]).toEqual({ storyId: 'story-1', frenadaPor: ['title'], quitados: ['relevanceSummary'] })
+    })
+
+    it('sin nada que frenar no deja aviso', async () => {
+      logSpy.warn.mockClear()
+      await evaluar(SIN)
+      expect(logSpy.warn.mock.calls.filter(([, m]) => String(m).startsWith('freno «indígena»'))).toHaveLength(0)
+    })
+  })
+
   it('normaliza siglas y toponimos antes de guardar el titulo', async () => {
     // Regresion medida en produccion el 14-ago: con la regla del esquema ya
     // reforzada y desplegada, 3 de 25 historias rastreadas DESPUES del deploy
@@ -601,7 +688,7 @@ describe('assessStory', () => {
     // Caso real del 25-oct-2026: la bajada de la fuente decia «23 de octubre
     // de 2027» en una nota del 23-oct-2026. El modelo fecho el hecho en 2027
     // y devolvio esa fecha como fecha de publicacion, que pisaba la del feed.
-    const story = storyWithRelations({ id: 'story-1', sourceDatePublished: new Date('2026-10-23T00:00:00Z') })
+    const story = storyWithRelations({ sourceContent: 'La Cámara de Diputados aprobó un proyecto que afecta a comunidades indígenas.', id: 'story-1', sourceDatePublished: new Date('2026-10-23T00:00:00Z') })
     mockPrisma.story.findUnique.mockResolvedValue(story)
     mockPrisma.story.update.mockResolvedValue({})
     mockGenerateEmbeddingForContent.mockResolvedValue({ embedding: [0.1], hash: 'h' })
@@ -636,7 +723,7 @@ describe('assessStory', () => {
   })
 
   it('deja un año futuro legitimo y acepta una fecha de publicacion plausible', async () => {
-    const story = storyWithRelations({ id: 'story-1', sourceDatePublished: null })
+    const story = storyWithRelations({ sourceContent: 'Chile será sede del Foro Mundial de Negocios Indígenas.', id: 'story-1', sourceDatePublished: null })
     mockPrisma.story.findUnique.mockResolvedValue(story)
     mockPrisma.story.update.mockResolvedValue({})
     mockGenerateEmbeddingForContent.mockResolvedValue({ embedding: [0.1], hash: 'h' })
