@@ -163,6 +163,7 @@ export async function translateStory(storyId: string): Promise<void> {
   // no a su traducción de ida y vuelta (B89). Ver lib/citaOriginal.ts.
   const delOriginal = citaDelOriginal(result.quoteEn, story.sourceContent, {
     esFrase: esFraseDelArticulo(story.quoteAttribution),
+    quien: story.quoteAttribution,
     publicado: [story.title, story.summary, story.quote, story.quoteAttribution, result.titleEn, result.summaryEn].join('\n'),
   })
   if (delOriginal) {

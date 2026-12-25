@@ -373,6 +373,15 @@ describe('translateStory — la cita en inglés sale del artículo original', ()
     expect(JSON.stringify(mockInvoke.mock.calls[0][0])).not.toContain('The harbour belongs')
   })
 
+  it('si en el artículo la frase la dijo otra persona, queda la traducción (B91)', async () => {
+    mockPrisma.story.findUnique.mockResolvedValueOnce({ ...NOTICIA, quoteAttribution: 'Mira Tolvane, ministra del valle' })
+    mockInvoke.mockResolvedValueOnce(VUELTA)
+
+    await translateStory('s1')
+
+    expect(mockPrisma.story.update.mock.calls[0][0].data.quoteEn).toBe(VUELTA.quoteEn)
+  })
+
   it('con un medio en español queda la traducción', async () => {
     mockPrisma.story.findUnique.mockResolvedValueOnce({
       ...NOTICIA,

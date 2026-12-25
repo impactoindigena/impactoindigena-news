@@ -132,6 +132,148 @@ describe('citaDelOriginal — cuándo no toca la traducción', () => {
   })
 })
 
+describe('citaDelOriginal — lo que apareció al revisar las noticias ya publicadas', () => {
+  // Dos palabras resaltadas con comillas simples bastaban para leer el artículo entero como si citara con ellas.
+  const resaltados =
+    'The plan known as ‘Harbour 2.0’ and the older ‘Harbour 1.0’ were both discussed, as was the ‘quiet clause’ of the ‘Pact’.'
+
+  it('un resaltado entre comillas simples no hace pasar la narración por cita', () => {
+    const r = citaDelOriginal(
+      'It will change the use of the land and pass the harbour to the builders. The reform should think of the families without a home.',
+      articulo(
+        resaltados,
+        '“The proposed ‘Harbour 2.0’ will not help the valley. It would change the use of the land and pass the harbour to the builders,” Ms. Ostrand said. “Instead, the reform should think of the families without a home. The old ‘colonies’ show it.”',
+      ),
+      persona,
+    )
+    expect(r?.cita).toBe(
+      'It would change the use of the land and pass the harbour to the builders. Instead, the reform should think of the families without a home.',
+    )
+  })
+
+  it('tampoco si la narración queda al final del tramo', () => {
+    const r = citaDelOriginal(
+      'It will pass the harbour of the fishing families to the builders of the city.',
+      articulo(
+        resaltados,
+        '“The ‘Harbour 2.0’ plan and the ‘Harbour 3.0’ will pass the harbour of the fishing families to the builders of the city,” Ms. Ostrand said of the ‘colonies’.',
+      ),
+      persona,
+    )
+    expect(r?.cita).toBe(
+      'The ‘Harbour 2.0’ plan and the ‘Harbour 3.0’ will pass the harbour of the fishing families to the builders of the city.',
+    )
+  })
+
+  describe('quién habla, cuando el artículo cita a varias personas', () => {
+    const traducida = 'The merging of the maps will help the government to protect the families of the harbour and their land.'
+    const deOtra = '“So to this day the government has not protected the families of the harbour, their boats, their nets or their land,” said Mira Tolvane.'
+    const quien = 'Lena Ostrand, ministra del valle de Morwen'
+
+    it('NO pone en boca de una lo que dijo otra', () => {
+      const con = articulo('Ms. Ostrand said the maps would be merged.', deOtra)
+      expect(citaDelOriginal(traducida, con, { ...persona, quien })).toBeNull()
+      expect(citaDelOriginal(traducida, con, { ...persona, quien: 'Mira Tolvane, dirigenta' })?.cita).toContain('So to this day')
+    })
+
+    it('tampoco si dice «she said» y su nombre no está cerca', () => {
+      const lejos = deOtra.replace('said Mira Tolvane', 'she said at the launch')
+      expect(citaDelOriginal(traducida, articulo('Ms. Ostrand said the maps would be merged.', RELLENO, RELLENO, RELLENO, lejos), { ...persona, quien })).toBeNull()
+      expect(citaDelOriginal(traducida, articulo('Ms. Ostrand spoke at the launch.', lejos), { ...persona, quien })?.cita).toContain('So to this day')
+    })
+
+    it('si el parecido es alto, basta con que no se nombre a otra', () => {
+      const igual = 'The merging of the maps will help the government protect the families of the harbour and their land.'
+      const r = citaDelOriginal(traducida, articulo(RELLENO, RELLENO, RELLENO, `“${igual}”`, RELLENO, RELLENO, RELLENO), { ...persona, quien })
+      expect(r?.cita).toBe(igual)
+    })
+
+    it('acepta si la nombra al lado, aunque también hable de otra persona', () => {
+      const r = citaDelOriginal(
+        traducida,
+        articulo('Mr. Tolvane said no. “The merging of the maps will help the government protect the families and their land,” Sen. Lena Ostrand (Morwen) said.'),
+        { ...persona, quien },
+      )
+      expect(r?.cita).toContain('The merging of the maps')
+    })
+  })
+
+  it('lo que dijo alguien sí puede empezar con «It’s»', () => {
+    const r = citaDelOriginal(
+      'This is the opportunity for the young families of the harbour to tell their own story.',
+      articulo('“It’s the chance for the young families of the harbour to tell their story,” said Lena Ostrand.'),
+      persona,
+    )
+    expect(r?.cita).toBe('It’s the chance for the young families of the harbour to tell their story.')
+  })
+
+  it('NO deja una frase del artículo con la comilla sin cerrar', () => {
+    const r = citaDelOriginal(
+      'The elders taught that the harbour is not something that the families own alone, they are its guardians.',
+      articulo('A reflection explains it: “The elders taught us that the harbour is not something that the families own alone. We are only its guardians for now. Those who come later will decide.”'),
+      frase,
+    )
+    expect(r).toBeNull()
+  })
+
+  it('no parte «LinkedIn» como si fuera un subtítulo pegado', () => {
+    const r = citaDelOriginal(
+      'The families of the harbour use LinkedIn every week to sell the fish of the valley.',
+      articulo('“The families of the harbour use LinkedIn each week to sell their fish across the valley,” said Lena Ostrand.'),
+      persona,
+    )
+    expect(r?.cita).toBe('The families of the harbour use LinkedIn each week to sell their fish across the valley.')
+  })
+
+  it('quita el guion invisible de corte de línea', () => {
+    const r = citaDelOriginal(
+      'The rights of the fishing families do not remove the rights of the others in the valley.',
+      articulo('“The rights of the fish\u00ADing families do not take away the rights of the others in the valley,” said Lena Ostrand.'),
+      persona,
+    )
+    expect(r?.cita).toBe('The rights of the fishing families do not take away the rights of the others in the valley.')
+  })
+
+  it('NO deja un fragmento de cuatro palabras', () => {
+    const r = citaDelOriginal(
+      'They broke the code of research ethics.',
+      articulo('Ms. Ostrand said that they broke the “code of harbour ethics” of the valley.'),
+      persona,
+    )
+    expect(r).toBeNull()
+  })
+
+  it('separa el subtítulo que llega pegado a la frase', () => {
+    const r = citaDelOriginal(
+      'The findings suggest that the care of the harbour does not depend only on the protection of the government.',
+      articulo('Community stewardshipThe findings suggest that the care of the harbour does not necessarily depend only on formal protection by the government.'),
+      frase,
+    )
+    expect(r?.cita).toBe('The findings suggest that the care of the harbour does not necessarily depend only on formal protection by the government.')
+  })
+
+  it('NO copia letras rotas que ya vienen así en la página del medio', () => {
+    const con = (nombre: string) =>
+      citaDelOriginal(
+        'Leaders of Morwen say the mine and the political pressure are above their land rights and their culture.',
+        articulo(`${nombre} leaders say the mine and the political pressure are being placed above their land rights and their culture.`),
+        frase,
+      )
+    expect(con('SÃ¡mwen')).toBeNull()
+    expect(con('Sámwen')?.cita).toContain('Sámwen leaders say')
+  })
+
+  it('NO deja una frase que empieza con «she» sin que se sepa quién es', () => {
+    const traducida = 'Lena Ostrand showed that the farming experience of the women was part of the evidence.'
+    const conElla = articulo('She showed that the farming experience of the women was part of the evidence.')
+    expect(citaDelOriginal(traducida, conElla, frase)).toBeNull()
+    // Si la traducción ya empezaba igual, no se pierde nada.
+    expect(citaDelOriginal('“She showed that the farming experience of women was a part of all the evidence.', conElla, frase)?.cita).toBe(
+      'She showed that the farming experience of the women was part of the evidence.',
+    )
+  })
+})
+
 describe('citaDelOriginal — nombres que la noticia no publica', () => {
   const dicho = '“Nobody told the family of Mirel Castrane why the clinic was closed that night,” she said.'
   const traducida = 'Nobody explained to the family why the clinic was closed that night.'

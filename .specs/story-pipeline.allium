@@ -448,11 +448,13 @@ invariant EnglishQuoteComesFromTheEnglishSource {
     -- quote limit, it trips the lock on minors and victims, or it names someone
     -- the published story does not name.
     -- What a person said is only taken from inside quotation marks.
+    -- B91: and only if the article does not attribute it to someone else.
     -- Stories translated before this rule keep their English quote.
     forall story: Story where replaced_from_source(story.quote_en)
         verbatim(story.quote_en, story.source_content)   -- pieces split by "she said" are joined
         not is_article_sentence(story.quote_attribution)
             implies inside_quotation_marks(story.quote_en, story.source_content)
+                and not said_by_another_person(story.quote_en, story.quote_attribution, story.source_content)
         length(story.quote_en) <= MAX_QUOTE_CHARS
 }
 

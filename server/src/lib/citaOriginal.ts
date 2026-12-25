@@ -134,6 +134,8 @@ function enParrafos(original: string): string[] {
   return curvarComillas(original)
     .replace(/(?<=[a-z0-9)%][.!?\u2026,]?[.!?\u2026]?[\u201D\u2019])(?=[\u201C\u2018]?[A-Z])/g, '\n')
     .replace(/(?<=[a-z0-9)%][.!?\u2026])(?=[\u201C\u2018]?[A-Z])/g, '\n')
+    // Un subtítulo pegado a lo que sigue: «stewardshipThe findings suggest…».
+    .replace(/(?<=[a-z]{3})(?<!Linked)(?=(?:The|This|These|In|It|But|For|We|When|While|As) [a-z])/g, '\n')
     .split(/\n+/)
     .map((p) => p.trim())
     .filter(Boolean)
@@ -164,6 +166,23 @@ function tramosEntreComillas(parrafo: string, siguiente: string, simples: boolea
   return tramos
 }
 
+/**
+ * ¿El tramo empieza cerrando una comilla doble o deja una abierta? Entonces no es
+ * una cita: es un resaltado («‘Land Reforms 2.0’») cuyo cierre no se reconoció y
+ * que se tragó la narración de más adelante.
+ */
+function comillasCruzadas(tramo: string): boolean {
+  let abierta = false
+  for (const c of tramo) {
+    if (c === '\u201C') abierta = true
+    else if (c === '\u201D') {
+      if (!abierta) return true
+      abierta = false
+    }
+  }
+  return abierta
+}
+
 function enOraciones(texto: string): string[] {
   return texto
     .split(/(?<=[.!?\u2026]["\u201D\u2019)]?)\s+(?=["\u201C\u2018(]?[A-Z0-9])/)
@@ -175,9 +194,11 @@ function enOraciones(texto: string): string[] {
 function trozosDe(original: string): Trozo[] {
   const dobles = (original.match(/[\u201C"]/g) ?? []).length
   const simples = (original.match(/(?:^|\s)(?:\u2018|'(?=[A-Z]))/g) ?? []).length
-  const usarSimples = simples > dobles
-  const trozos: Trozo[] = []
   const parrafos = enParrafos(original)
+  const usarSimples =
+    simples > dobles &&
+    !parrafos.some((p) => tramosEntreComillas(p, '', true).some(([a, b]) => comillasCruzadas(p.slice(a, b))))
+  const trozos: Trozo[] = []
   for (const [n, parrafo] of parrafos.entries()) {
     let desde = 0
     const agregar = (texto: string, entreComillas: boolean) => {
@@ -226,6 +247,48 @@ function nombresNuevos(cita: string, publicado: string): string[] {
   })
 }
 
+/** Con menos palabras es un fragmento que no dice nada: «…code of research ethics». */
+const MIN_PALABRAS = 5
+
+/** Letras rotas que ya vienen así en la página del medio: «SÃ¡mi» por «Sámi». */
+const LETRAS_ROTAS = /[\u00C2\u00C3][\u0080-\u00BF]|\u00E2\u20AC|\uFFFD/
+
+/** Empieza hablando de alguien o algo que se nombró antes. Suelta, no se sabe de quién habla. */
+const EMPIEZA_SIN_NOMBRE = /^[\u2026'"\u2018\u201C]*(?:he|she|they|it|his|her|their|its)\b/i
+
+const DIJO = '(?:said|says|added|adds|explained|explains|noted|notes|stated|wrote|writes|argued|argues|warned|warns|recalled)'
+const NOMBRE = "\\p{Lu}[\\p{L}'\u2019.-]*(?:\\s+(?:de\\s+|of\\s+)?\\p{Lu}[\\p{L}'\u2019.-]*)*"
+const NOMBRE_DIJO = new RegExp(`(${NOMBRE}),?\\s+(?:${DIJO}|told|tells)\\b`, 'gu')
+const DIJO_NOMBRE = new RegExp(`\\b${DIJO}\\s+(?:the\\s+)?(${NOMBRE})`, 'gu')
+/** Párrafos a cada lado de la cita donde se busca el nombre de quien habla. */
+const PARRAFOS_CERCA = 3
+/** Con este parecido o más, la cita vale aunque el nombre no esté cerca: es la misma frase. */
+const PARECIDO_SIN_NOMBRE = 0.7
+
+/** Las palabras que identifican a quien habla: «Lena Ostrand, vocera del valle» → lena, ostrand. */
+function palabrasDelNombre(quien: string): string[] {
+  return palabrasDe(quien.split(',')[0]).filter((p) => p.length > 2 && !FRECUENTES_EN.has(p))
+}
+
+/**
+ * ¿La dijo otra persona del mismo artículo? Un artículo cita a varias que hablan
+ * de lo mismo, y poner en boca de una lo que dijo otra es peor que una traducción.
+ */
+function laDijoOtra(quien: string, p: number, parrafos: string[], desde: number, hasta: number): boolean {
+  const nombre = palabrasDelNombre(quien)
+  if (nombre.length === 0) return false
+  const esEl = (texto: string) => palabrasDe(texto).some((x) => nombre.includes(x))
+  // Fuera de las comillas: lo que está adentro no dice quién habla.
+  const narracion = parrafos.slice(desde, hasta + 1).join('\n').replace(/\u201C[^\u201D]*(?:\u201D|$)/g, ' \u201C\u201D ')
+  const quienes = [...narracion.matchAll(NOMBRE_DIJO), ...narracion.matchAll(DIJO_NOMBRE)]
+    .map((m) => m[1])
+    .filter((n) => palabrasDe(n).some((x) => x.length > 2 && !FRECUENTES_EN.has(x)))
+  if (esEl(narracion)) return false
+  if (quienes.length > 0) return true
+  if (p >= PARECIDO_SIN_NOMBRE) return false
+  return !esEl(parrafos.slice(Math.max(0, desde - PARRAFOS_CERCA), hasta + PARRAFOS_CERCA + 1).join('\n'))
+}
+
 /** Tope del artículo que se recorre: el más largo de los medidos tenía la mitad. */
 const MAX_LARGO_ORIGINAL = 60_000
 
@@ -237,6 +300,8 @@ export function esFraseDelArticulo(atribucion: string | null | undefined): boole
 export interface OpcionesDeCita {
   /** La «cita» es una oración del artículo («Artículo original») y no lo que dijo alguien. */
   esFrase: boolean
+  /** A quién le atribuye la cita la noticia («Lena Ostrand, vocera del valle»). */
+  quien?: string | null
   /** Los textos que la noticia ya publica, en los dos idiomas: qué nombres se conocen. */
   publicado: string
 }
@@ -248,19 +313,23 @@ export interface OpcionesDeCita {
 export function citaDelOriginal(
   quoteEn: string | null | undefined,
   articulo: string | null | undefined,
-  { esFrase, publicado }: OpcionesDeCita,
+  { esFrase, quien, publicado }: OpcionesDeCita,
 ): { cita: string; parecido: number } | null {
   if (!quoteEn?.trim() || !articulo || !estaEnIngles(articulo)) return null
   if (citaEsTextual(quoteEn, articulo)) return null
-  const original = articulo.slice(0, MAX_LARGO_ORIGINAL)
+  // El guion invisible de corte de línea («in­digenous») no es parte de la palabra.
+  const original = articulo.slice(0, MAX_LARGO_ORIGINAL).replace(/\u00AD/g, '')
   if (raices(quoteEn).length < 3) return null
 
-  const candidatas: string[] = []
+  const parrafos = enParrafos(original)
+  const candidatas: Array<{ cita: string; desde: number; hasta: number }> = []
   if (esFrase) {
-    const oraciones = enParrafos(original).flatMap(enOraciones)
+    const oraciones = parrafos.flatMap(enOraciones)
     for (let i = 0; i < oraciones.length; i += 1) {
-      candidatas.push(unir([oraciones[i]]))
-      if (i + 1 < oraciones.length) candidatas.push(unir([oraciones[i], oraciones[i + 1]]))
+      for (const partes of [oraciones.slice(i, i + 1), oraciones.slice(i, i + 2)]) {
+        // Con una comilla sin cerrar, la frase quedó cortada a la mitad de lo que dijo alguien.
+        if (!comillasCruzadas(partes.join(' '))) candidatas.push({ cita: unir(partes), desde: 0, hasta: 0 })
+      }
     }
   } else {
     const trozos = trozosDe(original)
@@ -274,7 +343,7 @@ export function citaDelOriginal(
         if (trozos[j].parrafo !== trozos[i].parrafo && conProsa.has(trozos[j].parrafo)) break
         if (trozos[j].entreComillas) {
           partes.push(trozos[j].texto)
-          candidatas.push(unir(partes))
+          candidatas.push({ cita: unir(partes), desde: trozos[i].parrafo, hasta: trozos[j].parrafo })
         } else if (palabrasDe(trozos[j].texto).length > MAX_PALABRAS_ATRIBUCION) break
       }
     }
@@ -282,10 +351,14 @@ export function citaDelOriginal(
 
   const minimo = esFrase ? PARECIDO_MINIMO_FRASE : PARECIDO_MINIMO
   let mejor: { cita: string; parecido: number } | null = null
-  for (const cita of candidatas) {
-    if (cita.length > MAX_QUOTE_CHARS || raices(cita).length < 3) continue
+  for (const { cita, desde, hasta } of candidatas) {
+    if (cita.length > MAX_QUOTE_CHARS || raices(cita).length < 3 || palabrasDe(cita).length < MIN_PALABRAS) continue
+    if (LETRAS_ROTAS.test(cita)) continue
+    if (esFrase && EMPIEZA_SIN_NOMBRE.test(cita) && !EMPIEZA_SIN_NOMBRE.test(quoteEn.trim())) continue
     const p = parecido(quoteEn, cita)
-    if (p >= minimo && (!mejor || p > mejor.parecido)) mejor = { cita, parecido: p }
+    if (p < minimo || (mejor && p <= mejor.parecido)) continue
+    if (!esFrase && quien && laDijoOtra(quien, p, parrafos, desde, hasta)) continue
+    mejor = { cita, parecido: p }
   }
   if (!mejor) return null
 
