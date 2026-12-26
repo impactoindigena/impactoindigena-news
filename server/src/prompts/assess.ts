@@ -116,9 +116,9 @@ Fecha de publicación
 - Si el artículo fue publicado antes del 1 de enero de 2020: no apliques estas reglas temporales.
 
 Cita clave
-- La cita exacta más importante.
-- Si no hay cita, usa una oración llamativa del artículo.
-- Traduce al español si es necesario.
+- La cita más importante, siempre en español: textual si el artículo está en español; si está en inglés, portugués u otro idioma, su traducción fiel.
+- Si no hay cita, usa una oración llamativa del artículo, también en español.
+- Bien: el artículo dice "This land is our life" y tú escribes "Esta tierra es nuestra vida".
 - Máximo ~40 palabras (300 caracteres): si la cita natural es más larga, elige solo su oración más potente.
 
 Atribución de la cita

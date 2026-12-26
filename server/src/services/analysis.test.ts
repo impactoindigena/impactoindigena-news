@@ -434,6 +434,32 @@ describe('assessStory', () => {
     )
   })
 
+  it('guarda la cita en español aunque el modelo la devuelva en inglés, y sin cita si no se pudo traducir (B93, 25-dic-2026)', async () => {
+    const evaluacion = {
+      publicationDate: '2026-12-22 00:00:00', quoteAttribution: 'Ana Pérez, abogada', summary: 'Resumen.',
+      factors: ['Factor.'], limitingFactors: ['Limitante.'], relevanceCalculation: ['Base: 5'], relevanceRating: 5,
+      relevanceSummary: 'Relevancia.', titleLabel: 'Tema', relevanceTitle: 'Título', marketingBlurb: 'Un medio informa que la corte falló.',
+    }
+    const casos: [string, unknown, string | null, number][] = [
+      ['We will not leave our land', { citaEnEspanol: 'No dejaremos nuestra tierra' }, 'No dejaremos nuestra tierra', 1],
+      ['We will not leave our land', { citaEnEspanol: 'We will not leave our land' }, null, 1],
+      ['No dejaremos nuestra tierra', undefined, 'No dejaremos nuestra tierra', 0],
+      // El candado de menores y víctimas revisa el texto traducido, no el que vino en inglés.
+      ['The girl was attacked in her community', { citaEnEspanol: 'La niña Ana Ruiz, de 12 años, fue atacada en su comunidad' }, 'La niña, de 12 años, fue atacada en su comunidad', 1],
+    ]
+    for (const [quote, traducida, guardada, llamadas] of casos) {
+      vi.clearAllMocks()
+      mockPrisma.story.findUnique.mockResolvedValue(storyWithRelations({ id: 'story-1' }))
+      mockPrisma.story.update.mockResolvedValue({})
+      mockGenerateEmbeddingForContent.mockResolvedValue({ embedding: [0.1], hash: 'h' })
+      mockGetMediumLLM.mockReturnValue({ withStructuredOutput: () => ({ invoke: vi.fn().mockResolvedValue({ ...evaluacion, quote }) }) })
+      mockGetSmallLLM.mockReturnValue({ withStructuredOutput: () => ({ invoke: vi.fn().mockResolvedValue(traducida) }) })
+      await assessStory('story-1')
+      expect(mockPrisma.story.update.mock.calls[0][0].data.quote).toBe(guardada)
+      expect(mockGetSmallLLM).toHaveBeenCalledTimes(llamadas)
+    }
+  })
+
   it('guarda el texto para compartir sin «Google News informa que» y sin la nota (B69 y B73, 23-dic-2026)', async () => {
     const evaluacion = {
       publicationDate: '2026-12-22 00:00:00', quote: 'Cita', quoteAttribution: 'Artículo original', summary: 'Resumen.',

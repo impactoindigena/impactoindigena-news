@@ -187,6 +187,7 @@ rule Assess {
     ensures: story.title = LLM.generate_title(story)
     ensures: story.title_label = LLM.generate_label(story)
     ensures: story.summary = LLM.generate_summary(story)
+    ensures: story.quote = in_spanish(LLM.pick_quote(story)) ?? null   -- see SpanishQuoteIsInSpanish
     ensures: story.relevance = with_local_bonus(LLM.rate(story), story.feed.is_local, config.local_media_full_min)
     -- El origen local de la fuente nunca resta: el prompt lo prohíbe y el código suma el bono.
     -- After the bonus, a story whose face says "indígena" without support in the
@@ -438,6 +439,19 @@ invariant TranslationMatchesTheCurrentSpanish {
     -- Checked at the write point: a translation of a text that changed while
     -- the model was answering is discarded (SpanishChangedError).
     forall t: write of English display fields: t.source_text = story.spanish_display_fields at write time
+}
+
+invariant SpanishQuoteIsInSpanish {
+    -- B93, 2026-12-25. The Spanish page shows the quote in Spanish. The prompt
+    -- asks for it and is not enough: code reads the language of the answer
+    -- (lib/idiomaDeLaCita.ts) and, if it is another one, a second call
+    -- translates it (services/citaEnEspanol.ts) before the lock on persons.
+    -- If no usable translation comes back, the story is saved without a quote:
+    -- a quote never fails the assessment and is never saved in another language.
+    -- What an editor types in the panel is not checked.
+    -- Stories assessed before this rule keep their quote.
+    forall story: Story where assessed_after_rule(story):
+        story.quote = null or not in_another_language(story.quote, story.source_content)
 }
 
 invariant EnglishQuoteComesFromTheEnglishSource {

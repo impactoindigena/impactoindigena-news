@@ -13,6 +13,7 @@ import { safeParseJson } from './issue.js'
 import { normalizeCountry, GEOGRAPHIC_ISSUE_SLUGS } from '../lib/country-focus.js'
 import { withRetry } from '../lib/retry.js'
 import { truncateQuote } from '../lib/truncateQuote.js'
+import { citaEnEspanol } from './citaEnEspanol.js'
 import { buildPreassessPrompt, buildReclassifyPrompt, buildEmotionTagPrompt, buildAssessPrompt, buildSelectPrompt } from '../prompts/index.js'
 import type { StoryForPreassess, IssueForPreassess } from '../prompts/index.js'
 import { preAssessResultSchema, reclassifyResultSchema, assessResultSchema, selectResultSchema } from '../schemas/llm.js'
@@ -435,6 +436,10 @@ export async function assessStory(storyId: string): Promise<void> {
     return limpio
   }
 
+  // La página en español muestra la cita en español (B93, 25-dic-2026). Va antes
+  // del candado de personas, para que revise el texto que se publica.
+  const cita = await citaEnEspanol(parsed.quote, story.sourceContent, storyId)
+
   // Guardarrail determinista sobre las siglas y toponimos. La regla equivalente
   // en `schemas/llm.ts` es una restriccion blanda: se midio despues de
   // reforzarla y el 12% de los titulos seguia saliendo con "en chile" o
@@ -443,7 +448,7 @@ export async function assessStory(storyId: string): Promise<void> {
     titleLabel: fixCapitalizationOrNull(parsed.titleLabel),
     title: fixTitleCapitalizationOrNull(sinAnioImposible('title', parsed.relevanceTitle)),
     summary: sinAnioImposible('summary', parsed.summary),
-    quote: truncateQuote(parsed.quote),
+    quote: truncateQuote(cita),
     quoteAttribution: parsed.quoteAttribution || null,
     marketingBlurb: textoParaCompartir(sinAnioImposible('marketingBlurb', parsed.marketingBlurb)),
     relevanceSummary: sinAnioImposible('relevanceSummary', parsed.relevanceSummary),
